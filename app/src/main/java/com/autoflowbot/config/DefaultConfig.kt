@@ -34,40 +34,6 @@ object DefaultConfig {
             "action": "click_text",
             "value": "Cho phép|Allow",
             "timeout_ms": 8000
-          },
-          {
-            "action": "click_id",
-            "value": "com.example.targetapp:id/btn_next",
-            "timeout_ms": 8000
-          },
-          {
-            "action": "input_text",
-            "value": "noi_dung_can_dien",
-            "target_id": "com.example.targetapp:id/edt_input",
-            "index": 0
-          },
-          {
-            "action": "swipe",
-            "x1": 500,
-            "y1": 1500,
-            "x2": 500,
-            "y2": 400,
-            "duration_ms": 400
-          },
-          {
-            "action": "click_coord",
-            "x": 540,
-            "y": 1200
-          },
-          {
-            "action": "back"
-          },
-          {
-            "action": "home"
-          },
-          {
-            "action": "launch_app",
-            "value": "com.example.targetapp"
           }
         ]
     """.trimIndent()

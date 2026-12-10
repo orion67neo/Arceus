@@ -10,8 +10,32 @@ import org.junit.Test
 class BotSchemaParserTest {
 
     @Test
-    fun parseDefaultStepsJson_succeedsWithAllExpectedActions() {
+    fun parseDefaultStepsJson_succeeds() {
         val result = BotSchemaParser.parseStepsArray(DefaultConfig.DEFAULT_STEPS_JSON)
+        assertTrue(result.isSuccess)
+        val steps = result.getOrThrow()
+        assertEquals(2, steps.size)
+        assertTrue(steps[0] is BotStep.Wait)
+        assertTrue(steps[1] is BotStep.ClickText)
+    }
+
+    @Test
+    fun parseAllSupportedActions_succeedsWithAllNineTypes() {
+        val allActionsJson = """
+            [
+              { "action": "wait", "ms": 3000 },
+              { "action": "click_text", "value": "Cho phép|Allow", "timeout_ms": 8000 },
+              { "action": "click_id", "value": "com.example.targetapp:id/btn_next", "timeout_ms": 8000 },
+              { "action": "input_text", "value": "noi_dung_can_dien", "target_id": "com.example.targetapp:id/edt_input", "index": 0 },
+              { "action": "swipe", "x1": 500, "y1": 1500, "x2": 500, "y2": 400, "duration_ms": 400 },
+              { "action": "click_coord", "x": 540, "y": 1200 },
+              { "action": "back" },
+              { "action": "home" },
+              { "action": "launch_app", "value": "com.example.targetapp" }
+            ]
+        """.trimIndent()
+
+        val result = BotSchemaParser.parseStepsArray(allActionsJson)
         assertTrue(result.isSuccess)
         val steps = result.getOrThrow()
         assertEquals(9, steps.size)
