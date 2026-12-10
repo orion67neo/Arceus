@@ -77,8 +77,14 @@ object ApkInstallerHelper {
     fun launchTargetApp(context: Context, packageName: String): Boolean {
         if (packageName.isBlank()) return false
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        context.startActivity(launchIntent)
-        return true
+        launchIntent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        )
+        return runCatching {
+            context.startActivity(launchIntent)
+            true
+        }.getOrDefault(false)
     }
 }

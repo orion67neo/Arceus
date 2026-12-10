@@ -47,6 +47,7 @@ object RemoteConfigClient {
         val trimmed = value.trim()
         return trimmed.isEmpty() ||
             (trimmed.startsWith("[") && trimmed.endsWith("]")) ||
+            trimmed.equals("com.example.targetapp", ignoreCase = true) ||
             trimmed.contains("server-cua-ban.com", ignoreCase = true)
     }
 

@@ -45,7 +45,12 @@ object BotEngine {
     private const val INSTALL_CONFIRM_LABELS =
         "Cài đặt|Install|Cập nhật|Update|Tiếp tục|Continue|Vẫn cài đặt|Install anyway|Cho phép|Allow|Đồng ý|OK|Tin cậy|Trust"
 
-    private const val INSTALL_DONE_OPEN_LABELS = "Mở|Open"
+    private const val INSTALL_DONE_OPEN_LABELS = "Mở|Open|Mở ứng dụng|Open app"
+
+    private data class InstallMonitorResult(
+        val openedByButton: Boolean = false,
+        val detectedPackage: String? = null
+    )
 
     fun start(
         context: Context,
@@ -159,7 +164,7 @@ object BotEngine {
         val downloadUrl = activeConfig.downloadUrl.trim()
         val hasDownloadUrl = !RemoteConfigClient.isPlaceholderOrEmpty(downloadUrl)
 
-        var openedDirectlyFromInstaller = false
+        var installResult = InstallMonitorResult()
 
         if (hasDownloadUrl) {
             val wasInstalledBefore = targetPackage.isNotEmpty() &&
@@ -212,7 +217,7 @@ object BotEngine {
             coroutineContext.ensureActive()
 
             if (activeConfig.autoConfirmInstall || activeConfig.autoLaunchAndRun) {
-                openedDirectlyFromInstaller = monitorAndConfirmInstall(
+                installResult = monitorAndConfirmInstall(
                     context = context,
                     serviceProvider = serviceProvider,
                     targetPackage = targetPackage,
@@ -240,20 +245,31 @@ object BotEngine {
             return
         }
 
-        if (targetPackage.isNotEmpty() && !openedDirectlyFromInstaller) {
+        val effectivePackage = targetPackage.ifEmpty { installResult.detectedPackage.orEmpty() }
+
+        if (installResult.openedByButton) {
+            delay(1500L)
+            if (effectivePackage.isNotEmpty()) {
+                val activeService = serviceProvider()
+                val currentForeground = activeService?.let { AccessibilityNodeExt.getActivePackageName(it) }.orEmpty()
+                if (currentForeground != effectivePackage) {
+                    launchTargetAppWithFallback(context, serviceProvider, effectivePackage)
+                }
+            }
+        } else if (effectivePackage.isNotEmpty()) {
             BotRepository.updateRuntimeState(
                 status = BotStatus.LAUNCHING_TARGET,
-                currentStepDescription = "Đang mở ứng dụng $targetPackage..."
+                currentStepDescription = "Đang mở ứng dụng $effectivePackage..."
             )
-            val launched = ApkInstallerHelper.launchTargetApp(context, targetPackage)
+            val launched = launchTargetAppWithFallback(context, serviceProvider, effectivePackage)
             if (launched) {
-                BotRepository.logSuccess("Đã mở ứng dụng đích: $targetPackage")
+                BotRepository.logSuccess("Đã mở ứng dụng đích: $effectivePackage")
                 delay(1500L)
             } else {
-                BotRepository.logWarn("Không tìm thấy Launcher cho gói '$targetPackage'. Tiếp tục chạy danh sách bước...")
+                BotRepository.logWarn("Không mở được Launcher cho gói '$effectivePackage'. Tiếp tục chạy danh sách bước...")
             }
-        } else if (openedDirectlyFromInstaller) {
-            delay(1500L)
+        } else {
+            BotRepository.logWarn("Chưa xác định được Package Name của ứng dụng đích để tự mở.")
         }
 
         if (parsedSteps.isEmpty()) {
@@ -283,6 +299,24 @@ object BotEngine {
         BotRepository.logSuccess("Hoàn tất toàn bộ ${parsedSteps.size} bước tự động hóa!")
     }
 
+    private suspend fun launchTargetAppWithFallback(
+        appContext: Context,
+        serviceProvider: () -> AccessibilityService?,
+        packageName: String
+    ): Boolean {
+        val serviceCtx = serviceProvider()
+        if (serviceCtx != null && ApkInstallerHelper.launchTargetApp(serviceCtx, packageName)) {
+            return true
+        }
+        if (ApkInstallerHelper.launchTargetApp(appContext, packageName)) {
+            return true
+        }
+        delay(600L)
+        val retryService = serviceProvider()
+        return (retryService != null && ApkInstallerHelper.launchTargetApp(retryService, packageName)) ||
+            ApkInstallerHelper.launchTargetApp(appContext, packageName)
+    }
+
     private suspend fun monitorAndConfirmInstall(
         context: Context,
         serviceProvider: () -> AccessibilityService?,
@@ -292,7 +326,7 @@ object BotEngine {
         autoConfirmInstall: Boolean,
         autoOpenWhenDone: Boolean,
         timeoutSec: Int
-    ): Boolean {
+    ): InstallMonitorResult {
         BotRepository.updateRuntimeState(
             status = BotStatus.INSTALLING,
             currentStepDescription = "Đang chờ xác nhận & cài đặt..."
@@ -303,7 +337,7 @@ object BotEngine {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 val pkg = intent?.data?.schemeSpecificPart ?: return
-                if (targetPackage.isEmpty() || pkg == targetPackage) {
+                if (pkg != context.packageName && (targetPackage.isEmpty() || pkg == targetPackage)) {
                     installedPackageRef.set(pkg)
                 }
             }
@@ -319,6 +353,8 @@ object BotEngine {
         val deadlineMs = System.currentTimeMillis() + timeoutSec.coerceAtLeast(10) * 1000L
         var lastClickTimeMs = 0L
         var openedByButton = false
+        var detectedPackage: String? = null
+        var installConfirmedAtMs: Long? = null
 
         try {
             // Cho UI hệ thống 1 giây để hiển thị dialog cài đặt
@@ -326,13 +362,15 @@ object BotEngine {
 
             while (coroutineContext.isActive && System.currentTimeMillis() < deadlineMs) {
                 val installedBroadcastPkg = installedPackageRef.get()
-                if (installedBroadcastPkg != null) {
+                if (installedBroadcastPkg != null && detectedPackage == null) {
+                    detectedPackage = installedBroadcastPkg
+                    installConfirmedAtMs = System.currentTimeMillis()
                     BotRepository.logSuccess("Phát hiện đã cài đặt xong gói: $installedBroadcastPkg")
-                    break
+                    if (!autoOpenWhenDone) break
                 }
 
                 // Kiểm tra qua PackageManager nếu broadcast bị trễ
-                if (targetPackage.isNotEmpty()) {
+                if (targetPackage.isNotEmpty() && detectedPackage == null) {
                     val installedNow = ApkInstallerHelper.isPackageInstalled(context, targetPackage)
                     val versionNow = if (installedNow) {
                         ApkInstallerHelper.getPackageVersionCode(context, targetPackage)
@@ -340,12 +378,15 @@ object BotEngine {
                         null
                     }
                     if (!wasInstalledBefore && installedNow) {
+                        detectedPackage = targetPackage
+                        installConfirmedAtMs = System.currentTimeMillis()
                         BotRepository.logSuccess("Xác nhận gói $targetPackage đã xuất hiện trên thiết bị.")
-                        break
-                    }
-                    if (wasInstalledBefore && versionBefore != null && versionNow != null && versionNow > versionBefore) {
+                        if (!autoOpenWhenDone) break
+                    } else if (wasInstalledBefore && versionBefore != null && versionNow != null && versionNow > versionBefore) {
+                        detectedPackage = targetPackage
+                        installConfirmedAtMs = System.currentTimeMillis()
                         BotRepository.logSuccess("Xác nhận gói $targetPackage đã cập nhật lên version $versionNow.")
-                        break
+                        if (!autoOpenWhenDone) break
                     }
                 }
 
@@ -358,7 +399,6 @@ object BotEngine {
                         val roots = AccessibilityNodeExt.collectSearchRoots(service)
                         val now = System.currentTimeMillis()
 
-                        // Nếu đã có nút "Mở" / "Open" và gói đích đã cài -> hoàn tất
                         val openNode = AccessibilityNodeExt.findNodeByTextOptions(
                             roots = roots,
                             pattern = INSTALL_DONE_OPEN_LABELS,
@@ -380,6 +420,7 @@ object BotEngine {
                             }
                         } else if (openNode != null && updateOrInstallNode == null) {
                             val targetReady = targetPackage.isEmpty() ||
+                                detectedPackage != null ||
                                 ApkInstallerHelper.isPackageInstalled(context, targetPackage)
                             if (targetReady) {
                                 BotRepository.logSuccess("Trình cài đặt báo hoàn tất (có nút Mở/Open).")
@@ -395,17 +436,27 @@ object BotEngine {
                     }
                 }
 
-                delay(600L)
+                // Nếu đã xác nhận cài xong từ broadcast/PackageManager, đợi tối đa 2.5s để bấm nút "Mở" nếu có,
+                // sau đó thoát vòng lặp để launch trực tiếp bằng Package Name.
+                val confirmedAt = installConfirmedAtMs
+                if (confirmedAt != null && System.currentTimeMillis() - confirmedAt >= 2500L) {
+                    break
+                }
+
+                delay(500L)
             }
 
-            if (System.currentTimeMillis() >= deadlineMs) {
+            if (detectedPackage == null && !openedByButton && System.currentTimeMillis() >= deadlineMs) {
                 BotRepository.logWarn("Hết thời gian chờ cài đặt (${timeoutSec}s). Kiểm tra bước tiếp theo...")
             }
         } finally {
             runCatching { context.unregisterReceiver(receiver) }
         }
 
-        return openedByButton
+        return InstallMonitorResult(
+            openedByButton = openedByButton,
+            detectedPackage = detectedPackage
+        )
     }
 
     private suspend fun executeSteps(
@@ -529,7 +580,8 @@ object BotEngine {
             }
 
             is BotStep.LaunchApp -> {
-                ApkInstallerHelper.launchTargetApp(context, step.packageName)
+                ApkInstallerHelper.launchTargetApp(service, step.packageName) ||
+                    ApkInstallerHelper.launchTargetApp(context, step.packageName)
             }
         }
     }

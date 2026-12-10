@@ -1,7 +1,7 @@
 {
-  "config_version": 2,
+  "config_version": 3,
   "download_url": "https://v5.spdmteam.com/",
-  "target_package": "com.example.targetapp",
+  "target_package": "",
   "default_delay_ms": 2500,
   "steps": [
     { "action": "wait", "ms": 3000 },
