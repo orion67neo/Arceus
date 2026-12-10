@@ -1,10 +1,16 @@
 package com.autoflowbot.ui
 
+import android.app.Activity
+import android.content.Context
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,6 +107,8 @@ import com.autoflowbot.model.BotRuntimeState
 import com.autoflowbot.model.BotStatus
 import com.autoflowbot.model.LogLevel
 import com.autoflowbot.model.PermissionStatus
+import com.autoflowbot.service.MediaProjectionCapture
+import com.autoflowbot.service.ScreenCaptureService
 import com.autoflowbot.ui.theme.AutoFlowBotTheme
 import com.autoflowbot.util.PermissionUtils
 
@@ -129,6 +137,35 @@ fun AutoFlowBotScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val runtimeState by viewModel.runtimeState.collectAsStateWithLifecycle()
     val logs by viewModel.logs.collectAsStateWithLifecycle()
+    val ocrCaptureReady by MediaProjectionCapture.ready.collectAsStateWithLifecycle()
+
+    var pendingStartAfterOcrGrant by remember { mutableStateOf(false) }
+
+    val screenCaptureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            ScreenCaptureService.start(context, result.resultCode, data)
+            if (pendingStartAfterOcrGrant) {
+                pendingStartAfterOcrGrant = false
+                viewModel.startBot()
+            }
+        } else {
+            pendingStartAfterOcrGrant = false
+            Toast.makeText(context, "Chưa cấp quyền Quét màn hình OCR", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun requestScreenCapturePermission(startAfterGrant: Boolean = false) {
+        val pm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (pm == null) {
+            Toast.makeText(context, "Thiết bị không hỗ trợ MediaProjection", Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingStartAfterOcrGrant = startAfterGrant
+        screenCaptureLauncher.launch(pm.createScreenCaptureIntent())
+    }
 
     // Cập nhật lại trạng thái quyền mỗi khi quay lại từ Cài đặt hệ thống
     DisposableEffect(lifecycleOwner) {
@@ -207,7 +244,13 @@ fun AutoFlowBotScreen(
                 runtimeState = runtimeState,
                 logs = logs,
                 onSaveConfig = { viewModel.saveConfig(showToast = true) },
-                onStartBot = viewModel::startBot,
+                onStartBot = {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !ocrCaptureReady) {
+                        requestScreenCapturePermission(startAfterGrant = true)
+                    } else {
+                        viewModel.startBot()
+                    }
+                },
                 onEmergencyStop = viewModel::emergencyStop,
                 onClearLogs = viewModel::clearLogs
             )
@@ -216,9 +259,11 @@ fun AutoFlowBotScreen(
             PermissionChecklistCard(
                 permissions = uiState.permissions,
                 serviceConnected = runtimeState.serviceConnected,
+                ocrCaptureReady = ocrCaptureReady,
                 onOpenAccessibility = { PermissionUtils.openAccessibilitySettings(context) },
                 onOpenInstallPackages = { PermissionUtils.openUnknownSourcesSettings(context) },
                 onOpenBatteryOptimization = { PermissionUtils.openBatteryOptimizationSettings(context) },
+                onRequestScreenCapture = { requestScreenCapturePermission(startAfterGrant = false) },
                 onOpenAppDetails = { PermissionUtils.openAppDetailsSettings(context) }
             )
 
@@ -282,9 +327,11 @@ fun AutoFlowBotScreen(
 private fun PermissionChecklistCard(
     permissions: PermissionStatus,
     serviceConnected: Boolean,
+    ocrCaptureReady: Boolean,
     onOpenAccessibility: () -> Unit,
     onOpenInstallPackages: () -> Unit,
     onOpenBatteryOptimization: () -> Unit,
+    onRequestScreenCapture: () -> Unit,
     onOpenAppDetails: () -> Unit
 ) {
     SectionCard(title = "2. Kiểm tra quyền hệ thống") {
@@ -314,6 +361,17 @@ private fun PermissionChecklistCard(
             subtitle = "Giúp bot chạy ổn định không bị hệ thống đóng ngầm",
             granted = permissions.ignoringBatteryOptimizations,
             onClick = onOpenBatteryOptimization
+        )
+        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+        PermissionRow(
+            title = "Quét chữ toàn màn hình (OCR)",
+            subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                if (ocrCaptureReady) "Đang dùng MediaProjection OCR" else "Tự động qua Trợ năng (hoặc bấm Bật để dùng MediaProjection)"
+            } else {
+                "Bắt buộc trên Android 8–10 để đọc nút 'Đăng nhập nhanh' & mã 6 ký tự trên Roblox"
+            },
+            granted = ocrCaptureReady || Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+            onClick = onRequestScreenCapture
         )
 
         Spacer(modifier = Modifier.height(10.dp))

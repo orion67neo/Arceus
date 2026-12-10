@@ -8,6 +8,7 @@ import android.view.Display
 import androidx.annotation.RequiresApi
 import com.autoflowbot.data.BotRepository
 import com.autoflowbot.service.FloatingLogOverlayManager
+import com.autoflowbot.service.MediaProjectionCapture
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -43,30 +44,39 @@ object ScreenOcrHelper {
 
     private class ShotResult(val bitmap: Bitmap?, val errorCode: Int)
 
-    fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    fun isSupported(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || MediaProjectionCapture.isReady()
 
     suspend fun scanScreenLines(service: AccessibilityService): List<OcrLineBox> {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
-
         return shotMutex.withLock {
             var bitmap: Bitmap? = null
-            for (attempt in 1..4) {
-                val wait = MIN_SHOT_INTERVAL_MS - (System.currentTimeMillis() - lastShotAtMs)
-                if (wait > 0) delay(wait)
-                lastShotAtMs = System.currentTimeMillis()
 
-                val shot = captureScreenshot(service)
-                if (shot.bitmap != null) {
-                    bitmap = shot.bitmap
-                    lastLoggedError = Int.MIN_VALUE
+            // 1. Ưu tiên MediaProjection nếu đã bật (hoạt động trên cả Android 8, 9, 10, 11+)
+            if (MediaProjectionCapture.isReady()) {
+                bitmap = MediaProjectionCapture.captureBitmap()
+            }
+
+            // 2. Nếu chưa có bitmap và đang ở Android 11+ (API 30+), dùng AccessibilityService.takeScreenshot
+            if (bitmap == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                for (attempt in 1..4) {
+                    val wait = MIN_SHOT_INTERVAL_MS - (System.currentTimeMillis() - lastShotAtMs)
+                    if (wait > 0) delay(wait)
+                    lastShotAtMs = System.currentTimeMillis()
+
+                    val shot = captureScreenshot(service)
+                    if (shot.bitmap != null) {
+                        bitmap = shot.bitmap
+                        lastLoggedError = Int.MIN_VALUE
+                        break
+                    }
+                    if (shot.errorCode == 3) {
+                        continue
+                    }
+                    logShotErrorOnce(shot.errorCode)
                     break
                 }
-                if (shot.errorCode == 3) {
-                    // Gọi chụp quá nhanh -> chờ rồi thử lại
-                    continue
-                }
-                logShotErrorOnce(shot.errorCode)
-                break
+            } else if (bitmap == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                logShotErrorOnce(-2)
             }
 
             val bmp = bitmap ?: return@withLock emptyList()
@@ -172,6 +182,7 @@ object ScreenOcrHelper {
             5 -> "cửa sổ không hợp lệ"
             6 -> "ứng dụng đang chặn chụp màn hình (FLAG_SECURE)"
             -1 -> "bị từ chối quyền chụp màn hình — hãy TẮT rồi BẬT lại AutoFlowBot trong Cài đặt Trợ năng"
+            -2 -> "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) cần bật 'Quyền Quét màn hình OCR' ở mục 2 trước khi chạy"
             else -> "mã lỗi $code"
         }
         BotRepository.logWarn("OCR không chụp được màn hình: $reason")

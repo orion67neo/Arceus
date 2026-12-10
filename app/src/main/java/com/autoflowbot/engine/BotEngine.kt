@@ -925,11 +925,7 @@ object BotEngine {
                 for (attempt in 1..maxAttempts) {
                     coroutineContext.ensureActive()
                     val roots = AccessibilityNodeExt.collectSearchRoots(service)
-                    val ocrLines = if (ScreenOcrHelper.isSupported()) {
-                        ScreenOcrHelper.scanScreenLines(service)
-                    } else {
-                        emptyList()
-                    }
+                    val ocrLines = ScreenOcrHelper.scanScreenLines(service)
                     if (attempt == 1 || attempt % 4 == 0) {
                         BotRepository.logInfo("OCR (lần $attempt): ${ScreenOcrHelper.describeLines(ocrLines)}")
                     }
