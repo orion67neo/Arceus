@@ -12,6 +12,7 @@ data class BotStepDto(
     val value: String? = null,
     @SerialName("timeout_ms") val timeoutMs: Long? = null,
     @SerialName("target_id") val targetId: String? = null,
+    val hint: String? = null,
     val index: Int? = null,
     val x1: Int? = null,
     val y1: Int? = null,
@@ -65,6 +66,7 @@ sealed interface BotStep {
     data class InputText(
         val value: String,
         val targetId: String? = null,
+        val hint: String? = null,
         val index: Int = 0,
         val timeoutMs: Long = DEFAULT_ACTION_TIMEOUT_MS
     ) : BotStep {
@@ -191,9 +193,16 @@ object BotSchemaParser {
                 val value = dto.value
                     ?: throw IllegalArgumentException("Bước #$stepNumber (input_text): thiếu 'value'")
                 val targetId = dto.targetId?.trim()?.takeIf { it.isNotEmpty() }
+                val hint = dto.hint?.trim()?.takeIf { it.isNotEmpty() }
                 val index = (dto.index ?: 0).coerceAtLeast(0)
                 val timeout = (dto.timeoutMs ?: BotStep.DEFAULT_ACTION_TIMEOUT_MS).coerceAtLeast(300L)
-                BotStep.InputText(value = value, targetId = targetId, index = index, timeoutMs = timeout)
+                BotStep.InputText(
+                    value = value,
+                    targetId = targetId,
+                    hint = hint,
+                    index = index,
+                    timeoutMs = timeout
+                )
             }
 
             "swipe" -> {

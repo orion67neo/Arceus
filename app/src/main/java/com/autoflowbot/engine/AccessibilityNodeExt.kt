@@ -18,6 +18,7 @@ object AccessibilityNodeExt {
 
         service.rootInActiveWindow?.let { active ->
             if (active.packageName?.toString() != selfPkg) {
+                runCatching { active.refresh() }
                 roots.add(active)
                 seenWindowIds.add(active.windowId)
             }
@@ -30,6 +31,7 @@ object AccessibilityNodeExt {
                     root.packageName?.toString() != selfPkg &&
                     seenWindowIds.add(root.windowId)
                 ) {
+                    runCatching { root.refresh() }
                     roots.add(root)
                 }
             }
@@ -65,15 +67,20 @@ object AccessibilityNodeExt {
                 if (!includeInvisible && !node.isVisibleToUser) return@traverse
                 val text = node.text?.toString()?.trim().orEmpty()
                 val desc = node.contentDescription?.toString()?.trim().orEmpty()
+                val hintText = node.hintText?.toString()?.trim().orEmpty()
 
                 val isExact = options.any { opt ->
-                    text.equals(opt, ignoreCase = true) || desc.equals(opt, ignoreCase = true)
+                    text.equals(opt, ignoreCase = true) ||
+                        desc.equals(opt, ignoreCase = true) ||
+                        hintText.equals(opt, ignoreCase = true)
                 }
                 if (isExact) {
                     exactMatches.add(node)
                 } else if (!exactOnly) {
                     val isContains = options.any { opt ->
-                        text.contains(opt, ignoreCase = true) || desc.contains(opt, ignoreCase = true)
+                        text.contains(opt, ignoreCase = true) ||
+                            desc.contains(opt, ignoreCase = true) ||
+                            hintText.contains(opt, ignoreCase = true)
                     }
                     if (isContains) {
                         containsMatches.add(node)
@@ -144,6 +151,7 @@ object AccessibilityNodeExt {
     fun findEditableNode(
         roots: List<AccessibilityNodeInfo>,
         targetId: String?,
+        hint: String? = null,
         index: Int = 0
     ): AccessibilityNodeInfo? {
         if (!targetId.isNullOrBlank()) {
@@ -178,7 +186,41 @@ object AccessibilityNodeExt {
                 }
             }
         }
-        return editableNodes.getOrNull(index) ?: editableNodes.firstOrNull()
+
+        if (!hint.isNullOrBlank()) {
+            val hintOptions = hint.split("|")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            val matched = editableNodes.filter { node ->
+                val h = node.hintText?.toString().orEmpty()
+                val t = node.text?.toString().orEmpty()
+                val d = node.contentDescription?.toString().orEmpty()
+                hintOptions.any { opt ->
+                    h.contains(opt, ignoreCase = true) ||
+                        t.contains(opt, ignoreCase = true) ||
+                        d.contains(opt, ignoreCase = true)
+                }
+            }
+            if (matched.isNotEmpty()) {
+                return matched.getOrNull(index) ?: matched.first()
+            }
+            return null
+        }
+
+        // Nếu không chỉ định hint/target_id, tự bỏ qua các thanh tìm kiếm ("Tìm kiếm" / "Search")
+        val nonSearchNodes = editableNodes.filterNot { node ->
+            val h = node.hintText?.toString()?.trim().orEmpty()
+            val t = node.text?.toString()?.trim().orEmpty()
+            val d = node.contentDescription?.toString()?.trim().orEmpty()
+            h.equals("Tìm kiếm", ignoreCase = true) ||
+                h.equals("Search", ignoreCase = true) ||
+                t.equals("Tìm kiếm", ignoreCase = true) ||
+                t.equals("Search", ignoreCase = true) ||
+                d.equals("Tìm kiếm", ignoreCase = true) ||
+                d.equals("Search", ignoreCase = true)
+        }
+        val pool = if (nonSearchNodes.isNotEmpty()) nonSearchNodes else editableNodes
+        return pool.getOrNull(index) ?: pool.firstOrNull()
     }
 
     fun findQuickSignInCode(roots: List<AccessibilityNodeInfo>): String? {

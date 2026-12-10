@@ -849,6 +849,7 @@ object BotEngine {
                     val node = AccessibilityNodeExt.findEditableNode(
                         roots = roots,
                         targetId = step.targetId,
+                        hint = step.hint,
                         index = step.index
                     )
                     if (node != null && AccessibilityNodeExt.performInputText(node, resolvedText)) {
