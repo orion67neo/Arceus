@@ -36,6 +36,7 @@ object BotRepository {
     private const val MAX_LOGS = 300
 
     private val KEY_INITIALIZED = booleanPreferencesKey("initialized")
+    private val KEY_BUNDLED_CONFIG_VERSION = intPreferencesKey("bundled_config_version")
     private val KEY_REMOTE_CONFIG_URL = stringPreferencesKey("remote_config_url")
     private val KEY_DOWNLOAD_URL = stringPreferencesKey("download_url")
     private val KEY_TARGET_PACKAGE = stringPreferencesKey("target_package")
@@ -85,12 +86,19 @@ object BotRepository {
             persistConfig(defaults)
             defaults
         } else {
-            BotConfig(
+            val savedBundledVersion = prefs[KEY_BUNDLED_CONFIG_VERSION] ?: 0
+            val needsBundledStepsUpgrade = savedBundledVersion < DefaultConfig.DEFAULT_CONFIG_VERSION
+            val loadedConfig = BotConfig(
                 remoteConfigUrl = prefs[KEY_REMOTE_CONFIG_URL] ?: DefaultConfig.DEFAULT_REMOTE_CONFIG_URL,
                 downloadUrl = prefs[KEY_DOWNLOAD_URL] ?: DefaultConfig.DEFAULT_DOWNLOAD_URL,
                 targetPackage = prefs[KEY_TARGET_PACKAGE] ?: DefaultConfig.DEFAULT_TARGET_PACKAGE,
                 stepDelayMs = prefs[KEY_STEP_DELAY_MS] ?: DefaultConfig.DEFAULT_STEP_DELAY_MS,
-                installTimeoutSec = prefs[KEY_INSTALL_TIMEOUT_SEC] ?: DefaultConfig.DEFAULT_INSTALL_TIMEOUT_SEC,
+                installTimeoutSec = if (needsBundledStepsUpgrade) {
+                    (prefs[KEY_INSTALL_TIMEOUT_SEC] ?: DefaultConfig.DEFAULT_INSTALL_TIMEOUT_SEC)
+                        .coerceAtLeast(DefaultConfig.DEFAULT_INSTALL_TIMEOUT_SEC)
+                } else {
+                    prefs[KEY_INSTALL_TIMEOUT_SEC] ?: DefaultConfig.DEFAULT_INSTALL_TIMEOUT_SEC
+                },
                 autoSyncOnRun = prefs[KEY_AUTO_SYNC_ON_RUN] ?: DefaultConfig.DEFAULT_AUTO_SYNC_ON_RUN,
                 autoConfirmInstall = prefs[KEY_AUTO_CONFIRM_INSTALL] ?: DefaultConfig.DEFAULT_AUTO_CONFIRM_INSTALL,
                 autoLaunchAndRun = prefs[KEY_AUTO_LAUNCH_AND_RUN] ?: DefaultConfig.DEFAULT_AUTO_LAUNCH_AND_RUN,
@@ -98,8 +106,16 @@ object BotRepository {
                 accountUsername = prefs[KEY_ACCOUNT_USERNAME] ?: DefaultConfig.DEFAULT_ACCOUNT_USERNAME,
                 accountPassword = prefs[KEY_ACCOUNT_PASSWORD] ?: DefaultConfig.DEFAULT_ACCOUNT_PASSWORD,
                 autoFillLogin = prefs[KEY_AUTO_FILL_LOGIN] ?: DefaultConfig.DEFAULT_AUTO_FILL_LOGIN,
-                stepsJson = prefs[KEY_STEPS_JSON] ?: DefaultConfig.DEFAULT_STEPS_JSON
+                stepsJson = if (needsBundledStepsUpgrade) {
+                    DefaultConfig.DEFAULT_STEPS_JSON
+                } else {
+                    prefs[KEY_STEPS_JSON] ?: DefaultConfig.DEFAULT_STEPS_JSON
+                }
             )
+            if (needsBundledStepsUpgrade) {
+                persistConfig(loadedConfig)
+            }
+            loadedConfig
         }
         _config.value = resolved
         loaded = true
@@ -135,6 +151,7 @@ object BotRepository {
     private suspend fun persistConfig(config: BotConfig) {
         appContext.botDataStore.edit { prefs ->
             prefs[KEY_INITIALIZED] = true
+            prefs[KEY_BUNDLED_CONFIG_VERSION] = DefaultConfig.DEFAULT_CONFIG_VERSION
             prefs[KEY_REMOTE_CONFIG_URL] = config.remoteConfigUrl
             prefs[KEY_DOWNLOAD_URL] = config.downloadUrl
             prefs[KEY_TARGET_PACKAGE] = config.targetPackage

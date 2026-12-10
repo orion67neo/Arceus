@@ -930,8 +930,9 @@ object BotEngine {
         config: BotConfig,
         maxAttempts: Int
     ): Boolean {
-        val successPattern =
-            "Continue in browser|Tiếp tục trong trình duyệt|Continue in App|Tiếp tục trong Ứng Dụng|Charts|Marketplace|Bảng xếp hạng|Finish Account Set Up"
+        val loginFormPattern = "Đăng nhập vào Roblox|Login to Roblox|Bạn quên Mật khẩu|Forgot Password"
+        val continueBrowserPattern = "Continue in browser|Tiếp tục trong trình duyệt"
+        val loggedInHomePattern = "Finish Account Set Up|Friends|Bạn bè|Trang chủ|Home|Settings|Cài đặt"
         val username = config.accountUsername.trim()
         val password = config.accountPassword
 
@@ -940,14 +941,43 @@ object BotEngine {
             return false
         }
 
+        fun isOnLoginForm(roots: List<android.view.accessibility.AccessibilityNodeInfo>): Boolean {
+            return AccessibilityNodeExt.findNodeByTextOptions(roots, loginFormPattern) != null
+        }
+
+        fun isOnLoggedInHome(roots: List<android.view.accessibility.AccessibilityNodeInfo>): Boolean {
+            if (isOnLoginForm(roots)) return false
+            if (AccessibilityNodeExt.findNodeByTextOptions(roots, continueBrowserPattern) != null) return false
+            return AccessibilityNodeExt.findNodeByViewId(roots, "nav-settings") != null ||
+                AccessibilityNodeExt.findNodeByTextOptions(roots, loggedInHomePattern, exactOnly = true) != null ||
+                AccessibilityNodeExt.findNodeByTextOptions(roots, "Finish Account Set Up|Friends (|Bạn bè (") != null
+        }
+
         for (attempt in 1..maxAttempts) {
             coroutineContext.ensureActive()
-            val rootsNow = AccessibilityNodeExt.collectSearchRoots(service)
-            val alreadyIn = AccessibilityNodeExt.findNodeByTextOptions(rootsNow, successPattern) != null ||
-                AccessibilityNodeExt.findNodeByViewId(rootsNow, "nav-settings") != null
-            if (alreadyIn) {
-                BotRepository.logSuccess("Đã vào được tài khoản Roblox trên web.")
-                return true
+            var rootsNow = AccessibilityNodeExt.collectSearchRoots(service)
+
+            // Nếu đang ở màn hình hỏi "Continue in browser" / "Tiếp tục trong trình duyệt" thì bấm trước
+            if (!isOnLoginForm(rootsNow)) {
+                val continueBtn = AccessibilityNodeExt.findNodeByTextOptions(rootsNow, continueBrowserPattern)
+                if (continueBtn != null) {
+                    BotRepository.logInfo("Thấy nút Tiếp tục trong trình duyệt, đang bấm...")
+                    AccessibilityNodeExt.performNodeClick(service, continueBtn)
+                    delay(2500L)
+                    rootsNow = AccessibilityNodeExt.collectSearchRoots(service)
+                }
+            }
+
+            // Kiểm tra chắc chắn đã vào trang Home đã đăng nhập (không còn form đăng nhập)
+            if (isOnLoggedInHome(rootsNow)) {
+                delay(1200L)
+                val confirmRoots = AccessibilityNodeExt.collectSearchRoots(service)
+                if (isOnLoggedInHome(confirmRoots)) {
+                    BotRepository.logSuccess("Xác nhận đã đăng nhập web thành công và sẵn sàng tìm nút bánh răng.")
+                    return true
+                }
+                BotRepository.logWarn("Web bị thoát lại màn hình đăng nhập, sẽ đăng nhập lại...")
+                rootsNow = confirmRoots
             }
 
             BotRepository.logInfo("Đăng nhập web lần $attempt/$maxAttempts...")
@@ -989,20 +1019,39 @@ object BotEngine {
                 AccessibilityNodeExt.performNodeClick(service, loginBtn)
             }
 
-            // Chờ tối đa 8s để kiểm tra đăng nhập thành công chưa
+            // Chờ tối đa 8s để theo dõi phản hồi sau khi bấm Đăng nhập
             val checkDeadline = System.currentTimeMillis() + 8000L
             while (coroutineContext.isActive && System.currentTimeMillis() < checkDeadline) {
                 val checkRoots = AccessibilityNodeExt.collectSearchRoots(service)
-                val loggedIn = AccessibilityNodeExt.findNodeByTextOptions(checkRoots, successPattern) != null ||
-                    AccessibilityNodeExt.findNodeByViewId(checkRoots, "nav-settings") != null
-                if (loggedIn) {
-                    BotRepository.logSuccess("Đăng nhập web thành công ở lần $attempt!")
-                    return true
+                if (!isOnLoginForm(checkRoots)) {
+                    val continueAfter = AccessibilityNodeExt.findNodeByTextOptions(checkRoots, continueBrowserPattern)
+                    if (continueAfter != null) {
+                        BotRepository.logInfo("Sau đăng nhập thấy nút Tiếp tục trong trình duyệt, đang bấm...")
+                        AccessibilityNodeExt.performNodeClick(service, continueAfter)
+                        delay(2500L)
+                        val afterContinueRoots = AccessibilityNodeExt.collectSearchRoots(service)
+                        if (isOnLoggedInHome(afterContinueRoots)) {
+                            BotRepository.logSuccess("Đăng nhập web thành công ở lần $attempt!")
+                            return true
+                        }
+                        if (isOnLoginForm(afterContinueRoots)) {
+                            BotRepository.logWarn("Sau khi bấm Tiếp tục trong trình duyệt web quay lại đăng nhập (lần $attempt).")
+                            break
+                        }
+                    } else if (isOnLoggedInHome(checkRoots)) {
+                        delay(1200L)
+                        val verifyRoots = AccessibilityNodeExt.collectSearchRoots(service)
+                        if (isOnLoggedInHome(verifyRoots)) {
+                            BotRepository.logSuccess("Đăng nhập web thành công ở lần $attempt!")
+                            return true
+                        }
+                        break
+                    }
                 }
                 delay(500L)
             }
 
-            BotRepository.logWarn("Đăng nhập web chưa thành công (lần $attempt), thử đăng nhập lại...")
+            BotRepository.logWarn("Web vẫn còn màn hình đăng nhập (lần $attempt), thử đăng nhập lại...")
             delay(1500L)
         }
 

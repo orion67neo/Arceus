@@ -5,6 +5,8 @@ package com.autoflowbot.config
  * Chỉnh sửa các hằng số tại đây trước khi build APK để cài sang máy mới chạy ngay.
  */
 object DefaultConfig {
+    const val DEFAULT_CONFIG_VERSION: Int = 9
+
     const val DEFAULT_REMOTE_CONFIG_URL: String =
         "https://raw.githubusercontent.com/orion67neo/Arceus/main/bot-config.json"
 
@@ -40,9 +42,7 @@ object DefaultConfig {
           { "action": "click_text", "value": "Tiếp tục trong trình duyệt|Continue in browser", "timeout_ms": 12000 },
           { "action": "wait", "ms": 1500 },
           { "action": "ensure_web_login", "index": 10 },
-          { "action": "wait", "ms": 2000 },
-          { "action": "click_text", "value": "Continue in browser|Tiếp tục trong trình duyệt", "timeout_ms": 10000 },
-          { "action": "wait", "ms": 2500 },
+          { "action": "wait", "ms": 1500 },
           { "action": "click_text", "value": "Settings|Cài đặt", "target_id": "nav-settings", "timeout_ms": 10000 },
           { "action": "wait", "ms": 1000 },
           { "action": "click_text", "value": "Quick Sign In|Quick Sign-in|Đăng nhập nhanh", "timeout_ms": 8000 },
@@ -51,7 +51,7 @@ object DefaultConfig {
           { "action": "wait", "ms": 1000 },
           { "action": "launch_app", "value": "com.roblox.client" },
           { "action": "wait", "ms": 2500 },
-          { "action": "click_text", "value": "Đăng nhập|Log In|Sign In", "timeout_ms": 6000, "x_pct": 0.5, "y_pct": 0.86 },
+          { "action": "click_text", "value": "Đăng nhập|Log In|Sign In", "timeout_ms": 4000, "x_pct": 0.5, "y_pct": 0.865 },
           { "action": "wait", "ms": 1500 },
           { "action": "click_text", "value": "Đăng nhập nhanh|Quick Sign-in|Quick Sign In", "timeout_ms": 10000 },
           { "action": "wait", "ms": 1500 },
