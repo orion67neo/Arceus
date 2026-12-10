@@ -33,6 +33,9 @@ data class MainUiState(
     val autoConfirmInstall: Boolean = true,
     val autoLaunchAndRun: Boolean = true,
     val showFloatingLog: Boolean = true,
+    val accountUsername: String = "",
+    val accountPassword: String = "",
+    val autoFillLogin: Boolean = false,
     val stepsJson: String = "",
     val stepsJsonError: String? = null,
     val isFetchingServerConfig: Boolean = false,
@@ -105,6 +108,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onShowFloatingLogChange(enabled: Boolean) {
         _uiState.update { it.copy(showFloatingLog = enabled) }
+    }
+
+    fun onAccountUsernameChange(value: String) {
+        _uiState.update { it.copy(accountUsername = value) }
+    }
+
+    fun onAccountPasswordChange(value: String) {
+        _uiState.update { it.copy(accountPassword = value) }
+    }
+
+    fun onAutoFillLoginChange(enabled: Boolean) {
+        _uiState.update { it.copy(autoFillLogin = enabled) }
     }
 
     fun onStepsJsonChange(value: String) {
@@ -233,6 +248,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             autoConfirmInstall = state.autoConfirmInstall,
             autoLaunchAndRun = state.autoLaunchAndRun,
             showFloatingLog = state.showFloatingLog,
+            accountUsername = state.accountUsername.trim(),
+            accountPassword = state.accountPassword,
+            autoFillLogin = state.autoFillLogin,
             stepsJson = state.stepsJson.trim()
         )
     }
@@ -255,6 +273,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 autoConfirmInstall = config.autoConfirmInstall,
                 autoLaunchAndRun = config.autoLaunchAndRun,
                 showFloatingLog = config.showFloatingLog,
+                accountUsername = config.accountUsername,
+                accountPassword = config.accountPassword,
+                autoFillLogin = config.autoFillLogin,
                 stepsJson = config.stepsJson,
                 stepsJsonError = validation.exceptionOrNull()?.message
             )

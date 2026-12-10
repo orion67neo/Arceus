@@ -12,5 +12,8 @@ data class BotConfig(
     val autoConfirmInstall: Boolean = DefaultConfig.DEFAULT_AUTO_CONFIRM_INSTALL,
     val autoLaunchAndRun: Boolean = DefaultConfig.DEFAULT_AUTO_LAUNCH_AND_RUN,
     val showFloatingLog: Boolean = DefaultConfig.DEFAULT_SHOW_FLOATING_LOG,
+    val accountUsername: String = DefaultConfig.DEFAULT_ACCOUNT_USERNAME,
+    val accountPassword: String = DefaultConfig.DEFAULT_ACCOUNT_PASSWORD,
+    val autoFillLogin: Boolean = DefaultConfig.DEFAULT_AUTO_FILL_LOGIN,
     val stepsJson: String = DefaultConfig.DEFAULT_STEPS_JSON
 )

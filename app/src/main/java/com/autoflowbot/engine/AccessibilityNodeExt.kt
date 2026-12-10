@@ -174,6 +174,20 @@ object AccessibilityNodeExt {
         return editableNodes.getOrNull(index) ?: editableNodes.firstOrNull()
     }
 
+    fun countEditableNodes(roots: List<AccessibilityNodeInfo>): Int {
+        var count = 0
+        for (root in roots) {
+            traverse(root) { node ->
+                if (!node.isVisibleToUser) return@traverse
+                val isEditTextClass = node.className?.toString()?.contains("EditText", ignoreCase = true) == true
+                if (node.isEditable || isEditTextClass) {
+                    count++
+                }
+            }
+        }
+        return count
+    }
+
     suspend fun performNodeClick(
         service: AccessibilityService,
         node: AccessibilityNodeInfo

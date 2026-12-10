@@ -292,7 +292,7 @@ object BotEngine {
             BotRepository.logWarn("Chưa xác định được Package Name của ứng dụng đích để tự mở.")
         }
 
-        if (parsedSteps.isEmpty()) {
+        if (parsedSteps.isEmpty() && !activeConfig.autoFillLogin) {
             BotRepository.updateRuntimeState(
                 isRunning = false,
                 status = BotStatus.COMPLETED,
@@ -302,21 +302,33 @@ object BotEngine {
             return
         }
 
-        executeSteps(
-            context = context,
-            serviceProvider = serviceProvider,
-            steps = parsedSteps,
-            defaultDelayMs = activeConfig.stepDelayMs
-        )
+        if (parsedSteps.isNotEmpty()) {
+            executeSteps(
+                context = context,
+                serviceProvider = serviceProvider,
+                steps = parsedSteps,
+                defaultDelayMs = activeConfig.stepDelayMs,
+                config = activeConfig
+            )
+        }
+
+        if (activeConfig.autoFillLogin) {
+            coroutineContext.ensureActive()
+            performAutoLogin(
+                serviceProvider = serviceProvider,
+                username = activeConfig.accountUsername.trim(),
+                password = activeConfig.accountPassword
+            )
+        }
 
         BotRepository.updateRuntimeState(
             isRunning = false,
             status = BotStatus.COMPLETED,
-            currentStepDescription = "Đã hoàn tất ${parsedSteps.size}/${parsedSteps.size} bước",
+            currentStepDescription = "Đã hoàn tất quy trình tự động hóa",
             currentStepIndex = parsedSteps.size,
             totalSteps = parsedSteps.size
         )
-        BotRepository.logSuccess("Hoàn tất toàn bộ ${parsedSteps.size} bước tự động hóa!")
+        BotRepository.logSuccess("Hoàn tất toàn bộ quy trình tự động hóa!")
     }
 
     private suspend fun launchTargetAppWithFallback(
@@ -571,7 +583,8 @@ object BotEngine {
         context: Context,
         serviceProvider: () -> AccessibilityService?,
         steps: List<BotStep>,
-        defaultDelayMs: Long
+        defaultDelayMs: Long,
+        config: BotConfig
     ) {
         val total = steps.size
         steps.forEachIndexed { idx, step ->
@@ -589,7 +602,7 @@ object BotEngine {
             val service = serviceProvider()
                 ?: throw IllegalStateException("Mất kết nối AccessibilityService tại bước $stepNum")
 
-            val ok = executeSingleStep(context, service, step)
+            val ok = executeSingleStep(context, service, step, config)
             if (ok) {
                 BotRepository.logSuccess("[$stepNum/$total] Hoàn thành: $desc")
             } else {
@@ -602,10 +615,104 @@ object BotEngine {
         }
     }
 
+    private suspend fun performAutoLogin(
+        serviceProvider: () -> AccessibilityService?,
+        username: String,
+        password: String
+    ) {
+        if (username.isBlank() && password.isBlank()) {
+            BotRepository.logWarn("Bỏ qua tự điền đăng nhập vì chưa nhập Tài khoản và Mật khẩu.")
+            return
+        }
+
+        BotRepository.updateRuntimeState(
+            status = BotStatus.RUNNING_STEPS,
+            currentStepDescription = "Đang tìm màn hình đăng nhập..."
+        )
+        BotRepository.logInfo("Đang tìm ô nhập Tài khoản & Mật khẩu...")
+
+        val requiredFields = if (username.isNotBlank() && password.isNotBlank()) 2 else 1
+        val loginEntryLabels = "Đăng nhập|Log In|Log in|Sign in|Sign In|Login"
+        val loginSubmitLabels = "Đăng nhập|Log In|Log in|Sign in|Sign In|Login|Tiếp tục|Continue|Xác nhận|Confirm"
+
+        val deadline = System.currentTimeMillis() + 10_000L
+        var clickedEntryButton = false
+        var formReady = false
+
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            val service = serviceProvider() ?: break
+            val roots = AccessibilityNodeExt.collectSearchRoots(service)
+            val editableCount = AccessibilityNodeExt.countEditableNodes(roots)
+
+            if (editableCount >= requiredFields) {
+                formReady = true
+                break
+            }
+
+            if (!clickedEntryButton) {
+                val entryBtn = AccessibilityNodeExt.findNodeByTextOptions(
+                    roots = roots,
+                    pattern = loginEntryLabels,
+                    exactOnly = true
+                )
+                if (entryBtn != null && AccessibilityNodeExt.performNodeClick(service, entryBtn)) {
+                    clickedEntryButton = true
+                    BotRepository.logInfo("Đã bấm nút mở form Đăng nhập.")
+                    delay(1500L)
+                    continue
+                }
+            }
+            delay(400L)
+        }
+
+        if (!formReady) {
+            BotRepository.logWarn("Không tìm thấy đủ $requiredFields ô nhập Tài khoản/Mật khẩu trên màn hình.")
+            return
+        }
+
+        val service = serviceProvider() ?: return
+        var roots = AccessibilityNodeExt.collectSearchRoots(service)
+
+        if (username.isNotBlank()) {
+            val userNode = AccessibilityNodeExt.findEditableNode(roots, targetId = null, index = 0)
+            if (userNode != null && AccessibilityNodeExt.performInputText(userNode, username)) {
+                BotRepository.logSuccess("Đã điền Tài khoản: $username")
+            } else {
+                BotRepository.logWarn("Không điền được vào ô Tài khoản.")
+            }
+            delay(450L)
+        }
+
+        if (password.isNotBlank()) {
+            roots = AccessibilityNodeExt.collectSearchRoots(service)
+            val passIndex = if (username.isNotBlank()) 1 else 0
+            val passNode = AccessibilityNodeExt.findEditableNode(roots, targetId = null, index = passIndex)
+            if (passNode != null && AccessibilityNodeExt.performInputText(passNode, password)) {
+                BotRepository.logSuccess("Đã điền Mật khẩu (******).")
+            } else {
+                BotRepository.logWarn("Không điền được vào ô Mật khẩu.")
+            }
+            delay(550L)
+        }
+
+        roots = AccessibilityNodeExt.collectSearchRoots(service)
+        val submitBtn = AccessibilityNodeExt.findNodeByTextOptions(
+            roots = roots,
+            pattern = loginSubmitLabels,
+            exactOnly = true
+        )
+        if (submitBtn != null && AccessibilityNodeExt.performNodeClick(service, submitBtn)) {
+            BotRepository.logSuccess("Đã bấm nút xác nhận Đăng nhập.")
+        } else {
+            BotRepository.logInfo("Đã điền xong thông tin (không thấy nút Đăng nhập để tự bấm).")
+        }
+    }
+
     private suspend fun executeSingleStep(
         context: Context,
         service: AccessibilityService,
-        step: BotStep
+        step: BotStep,
+        config: BotConfig
     ): Boolean {
         return when (step) {
             is BotStep.Wait -> {
@@ -648,6 +755,9 @@ object BotEngine {
             }
 
             is BotStep.InputText -> {
+                val resolvedText = step.value
+                    .replace("{{username}}", config.accountUsername)
+                    .replace("{{password}}", config.accountPassword)
                 val deadline = System.currentTimeMillis() + step.timeoutMs
                 while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
                     val roots = AccessibilityNodeExt.collectSearchRoots(service)
@@ -656,7 +766,7 @@ object BotEngine {
                         targetId = step.targetId,
                         index = step.index
                     )
-                    if (node != null && AccessibilityNodeExt.performInputText(node, step.value)) {
+                    if (node != null && AccessibilityNodeExt.performInputText(node, resolvedText)) {
                         return true
                     }
                     delay(300L)

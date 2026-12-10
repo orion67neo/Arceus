@@ -42,6 +42,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -83,6 +85,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -205,7 +209,17 @@ fun AutoFlowBotScreen(
                 onAutoSyncOnRunChange = viewModel::onAutoSyncOnRunChange
             )
 
-            // 3. Khu vực Tùy chỉnh nhanh
+            // 3. Khu vực Nhập tài khoản & mật khẩu
+            AccountCredentialsCard(
+                username = uiState.accountUsername,
+                password = uiState.accountPassword,
+                autoFillLogin = uiState.autoFillLogin,
+                onUsernameChange = viewModel::onAccountUsernameChange,
+                onPasswordChange = viewModel::onAccountPasswordChange,
+                onAutoFillLoginChange = viewModel::onAutoFillLoginChange
+            )
+
+            // 4. Khu vực Tùy chỉnh nhanh
             QuickSettingsCard(
                 targetPackage = uiState.targetPackage,
                 stepDelaySecondsText = uiState.stepDelaySecondsText,
@@ -225,7 +239,7 @@ fun AutoFlowBotScreen(
                 onFormatStepsJson = viewModel::formatStepsJson
             )
 
-            // 4. Thanh điều khiển & Nhật ký (Live Log)
+            // 5. Thanh điều khiển & Nhật ký (Live Log)
             ControlAndLogCard(
                 runtimeState = runtimeState,
                 logs = logs,
@@ -454,6 +468,72 @@ private fun LinkAndSyncCard(
 }
 
 @Composable
+private fun AccountCredentialsCard(
+    username: String,
+    password: String,
+    autoFillLogin: Boolean,
+    onUsernameChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onAutoFillLoginChange: (Boolean) -> Unit
+) {
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
+
+    SectionCard(title = "3. Nhập tài khoản & mật khẩu") {
+        OutlinedTextField(
+            value = username,
+            onValueChange = onUsernameChange,
+            label = { Text("Tài khoản (Username / Email)") },
+            placeholder = { Text("Nhập tài khoản cần đăng nhập") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedTextField(
+            value = password,
+            onValueChange = onPasswordChange,
+            label = { Text("Mật khẩu (Password)") },
+            placeholder = { Text("Nhập mật khẩu") },
+            singleLine = true,
+            visualTransformation = if (passwordVisible) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            trailingIcon = {
+                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                    Icon(
+                        imageVector = if (passwordVisible) {
+                            Icons.Default.VisibilityOff
+                        } else {
+                            Icons.Default.Visibility
+                        },
+                        contentDescription = if (passwordVisible) "Ẩn mật khẩu" else "Hiện mật khẩu"
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        SwitchRow(
+            label = "Tự động điền tài khoản & mật khẩu sau khi mở app",
+            checked = autoFillLogin,
+            onCheckedChange = onAutoFillLoginChange
+        )
+
+        Text(
+            text = "Mẹo: Có thể dùng {{username}} và {{password}} trong bước input_text của JSON nếu muốn tự chỉ định ID ô nhập.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 private fun QuickSettingsCard(
     targetPackage: String,
     stepDelaySecondsText: String,
@@ -474,7 +554,7 @@ private fun QuickSettingsCard(
 ) {
     var jsonExpanded by rememberSaveable { mutableStateOf(false) }
 
-    SectionCard(title = "3. Tùy chỉnh nhanh & Kịch bản") {
+    SectionCard(title = "4. Tùy chỉnh nhanh & Kịch bản") {
         OutlinedTextField(
             value = targetPackage,
             onValueChange = onTargetPackageChange,
@@ -618,7 +698,7 @@ private fun ControlAndLogCard(
         }
     }
 
-    SectionCard(title = "4. Điều khiển & Nhật ký hoạt động") {
+    SectionCard(title = "5. Điều khiển & Nhật ký hoạt động") {
         // Thanh trạng thái chạy hiện tại
         Surface(
             color = when (runtimeState.status) {

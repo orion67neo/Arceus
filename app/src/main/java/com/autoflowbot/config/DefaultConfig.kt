@@ -24,6 +24,12 @@ object DefaultConfig {
 
     const val DEFAULT_SHOW_FLOATING_LOG: Boolean = true
 
+    const val DEFAULT_ACCOUNT_USERNAME: String = ""
+
+    const val DEFAULT_ACCOUNT_PASSWORD: String = ""
+
+    const val DEFAULT_AUTO_FILL_LOGIN: Boolean = false
+
     val DEFAULT_STEPS_JSON: String = """
         [
           {
