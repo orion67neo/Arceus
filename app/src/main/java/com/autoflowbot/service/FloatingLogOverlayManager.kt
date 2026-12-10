@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.SpannableStringBuilder
@@ -230,6 +231,7 @@ class FloatingLogOverlayManager(private val context: Context) {
                         params.y = startY + dy
                         if (isAdded) {
                             runCatching { windowManager.updateViewLayout(root, params) }
+                            updateOverlayBounds(root, params)
                         }
                         true
                     } else {
@@ -300,6 +302,7 @@ class FloatingLogOverlayManager(private val context: Context) {
             stopButton = btnStop
             isAdded = true
             applyCollapsedUi()
+            root.post { updateOverlayBounds(root, params) }
         }.onFailure { err ->
             BotRepository.logWarn("Không thể mở cửa sổ nổi PiP: ${err.message}")
         }
@@ -384,6 +387,19 @@ class FloatingLogOverlayManager(private val context: Context) {
         pauseButton = null
         stopButton = null
         isAdded = false
+        activeOverlayBounds = null
+    }
+
+    private fun updateOverlayBounds(view: View, params: WindowManager.LayoutParams) {
+        val w = if (view.width > 0) view.width else dp(280)
+        val h = if (view.height > 0) view.height else dp(200)
+        activeOverlayBounds = Rect(params.x, params.y, params.x + w, params.y + h)
+    }
+
+    companion object {
+        @Volatile
+        var activeOverlayBounds: Rect? = null
+            private set
     }
 
     private fun dp(value: Int): Int {

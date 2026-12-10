@@ -788,7 +788,9 @@ object BotEngine {
 
             is BotStep.ClickText -> {
                 val deadline = System.currentTimeMillis() + step.timeoutMs
+                var pollCount = 0
                 while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+                    pollCount++
                     val roots = AccessibilityNodeExt.collectSearchRoots(service)
                     val node = AccessibilityNodeExt.findNodeByTextOptions(
                         roots = roots,
@@ -799,6 +801,19 @@ object BotEngine {
                     }
                     if (node != null && AccessibilityNodeExt.performNodeClick(service, node)) {
                         return true
+                    }
+
+                    // Nếu Accessibility không thấy (ví dụ màn hình SurfaceView của Roblox), quét toàn màn hình bằng OCR
+                    if (ScreenOcrHelper.isSupported() && pollCount % 3 == 0) {
+                        val ocrRect = ScreenOcrHelper.findTextRectOnScreen(service, step.value, step.index)
+                        if (ocrRect != null) {
+                            BotRepository.logInfo(
+                                "OCR thấy '${step.value}' tại (${ocrRect.centerX()}, ${ocrRect.centerY()}), đang bấm..."
+                            )
+                            if (AccessibilityNodeExt.dispatchTap(service, ocrRect.centerX(), ocrRect.centerY())) {
+                                return true
+                            }
+                        }
                     }
                     delay(300L)
                 }
@@ -909,9 +924,15 @@ object BotEngine {
                 for (attempt in 1..maxAttempts) {
                     coroutineContext.ensureActive()
                     val roots = AccessibilityNodeExt.collectSearchRoots(service)
+                    val ocrLines = if (ScreenOcrHelper.isSupported()) {
+                        ScreenOcrHelper.scanScreenLines(service)
+                    } else {
+                        emptyList()
+                    }
 
-                    // 1. Kiểm tra nếu đã thấy mã 6 ký tự thì lấy luôn
+                    // 1. Kiểm tra nếu đã thấy mã 6 ký tự (qua Accessibility hoặc OCR toàn màn hình)
                     val codeNow = AccessibilityNodeExt.findQuickSignInCode(roots)
+                        ?: ScreenOcrHelper.findQuickCodeInLines(ocrLines)
                     if (!codeNow.isNullOrBlank()) {
                         savedQuickCode = codeNow
                         runCatching {
@@ -922,28 +943,47 @@ object BotEngine {
                         return true
                     }
 
-                    // 2. Nếu chưa thấy màn hình Tùy Chọn 1/2 -> thử bấm lại nút Đăng nhập nhanh
-                    val alreadyOnQuickScreen = AccessibilityNodeExt.findNodeByTextOptions(roots, quickScreenPattern) != null
+                    // 2. Nếu chưa thấy màn hình Tùy Chọn 1/2 -> quét chữ và bấm 'Đăng nhập nhanh'
+                    val alreadyOnQuickScreen =
+                        AccessibilityNodeExt.findNodeByTextOptions(roots, quickScreenPattern) != null ||
+                            ScreenOcrHelper.findTextRectInLines(ocrLines, quickScreenPattern) != null
+
                     if (!alreadyOnQuickScreen) {
-                        BotRepository.logInfo("Thử bấm 'Đăng nhập nhanh' (lần $attempt/$maxAttempts)...")
+                        BotRepository.logInfo("Tìm & bấm 'Đăng nhập nhanh' (lần $attempt/$maxAttempts)...")
                         val quickBtn = AccessibilityNodeExt.findNodeByTextOptions(roots, quickBtnPattern)
-                        if (quickBtn != null) {
-                            AccessibilityNodeExt.performNodeClick(service, quickBtn)
-                        } else {
-                            val dm = context.resources.displayMetrics
-                            val yPct = yFallbacks[(attempt - 1) % yFallbacks.size]
-                            val tapX = (dm.widthPixels * 0.5).toInt()
-                            val tapY = (dm.heightPixels * yPct).toInt()
-                            BotRepository.logInfo("Chạm tọa độ ($tapX, $tapY) cho 'Đăng nhập nhanh' (lần $attempt)...")
-                            AccessibilityNodeExt.dispatchTap(service, tapX, tapY)
+                        val ocrQuickRect = ScreenOcrHelper.findTextRectInLines(ocrLines, quickBtnPattern)
+                        when {
+                            quickBtn != null -> {
+                                AccessibilityNodeExt.performNodeClick(service, quickBtn)
+                            }
+                            ocrQuickRect != null -> {
+                                BotRepository.logInfo(
+                                    "OCR phát hiện 'Đăng nhập nhanh' tại (${ocrQuickRect.centerX()}, ${ocrQuickRect.centerY()}), đang bấm..."
+                                )
+                                AccessibilityNodeExt.dispatchTap(service, ocrQuickRect.centerX(), ocrQuickRect.centerY())
+                            }
+                            else -> {
+                                val dm = context.resources.displayMetrics
+                                val yPct = yFallbacks[(attempt - 1) % yFallbacks.size]
+                                val tapX = (dm.widthPixels * 0.5).toInt()
+                                val tapY = (dm.heightPixels * yPct).toInt()
+                                BotRepository.logInfo("Fallback chạm ($tapX, $tapY) cho 'Đăng nhập nhanh' (lần $attempt)...")
+                                AccessibilityNodeExt.dispatchTap(service, tapX, tapY)
+                            }
                         }
                     }
 
-                    // 3. Chờ tối đa 3s sau mỗi lần bấm để kiểm tra xem mã đã hiện chưa
+                    // 3. Chờ tối đa 3s sau mỗi lần bấm để kiểm tra mã bằng cả Accessibility và OCR
                     val checkDeadline = System.currentTimeMillis() + 3000L
+                    var checkIter = 0
                     while (coroutineContext.isActive && System.currentTimeMillis() < checkDeadline) {
+                        checkIter++
                         val checkRoots = AccessibilityNodeExt.collectSearchRoots(service)
-                        val code = AccessibilityNodeExt.findQuickSignInCode(checkRoots)
+                        var code = AccessibilityNodeExt.findQuickSignInCode(checkRoots)
+                        if (code.isNullOrBlank() && ScreenOcrHelper.isSupported() && checkIter % 2 == 0) {
+                            val freshOcr = ScreenOcrHelper.scanScreenLines(service)
+                            code = ScreenOcrHelper.findQuickCodeInLines(freshOcr)
+                        }
                         if (!code.isNullOrBlank()) {
                             savedQuickCode = code
                             runCatching {
@@ -953,7 +993,7 @@ object BotEngine {
                             BotRepository.logSuccess("Đã lấy được mã Quick Sign-In: $code")
                             return true
                         }
-                        delay(350L)
+                        delay(450L)
                     }
                 }
                 BotRepository.logWarn("Không đọc được mã Quick Sign-In sau $maxAttempts lần thử bấm.")
