@@ -5,7 +5,7 @@ package com.autoflowbot.config
  * Chỉnh sửa các hằng số tại đây trước khi build APK để cài sang máy mới chạy ngay.
  */
 object DefaultConfig {
-    const val DEFAULT_CONFIG_VERSION: Int = 13
+    const val DEFAULT_CONFIG_VERSION: Int = 14
 
     const val DEFAULT_REMOTE_CONFIG_URL: String =
         "https://raw.githubusercontent.com/orion67neo/Arceus/main/bot-config.json"
@@ -39,13 +39,13 @@ object DefaultConfig {
           { "action": "wait", "ms": 5000 },
           { "action": "open_url", "value": "https://www.roblox.com/vi", "target_id": "com.android.chrome" },
           { "action": "wait", "ms": 2500 },
-          { "action": "click_text", "value": "Tiếp tục trong trình duyệt|Continue in browser", "timeout_ms": 12000 },
-          { "action": "wait", "ms": 1500 },
+          { "action": "click_text", "value": "Tiếp tục trong trình duyệt|Continue in browser", "timeout_ms": 30000 },
+          { "action": "wait", "ms": 2000 },
           { "action": "ensure_web_login", "index": 10 },
+          { "action": "wait", "ms": 2000 },
+          { "action": "click_text", "value": "Settings|Cài đặt", "target_id": "nav-settings", "timeout_ms": 30000 },
           { "action": "wait", "ms": 1500 },
-          { "action": "click_text", "value": "Settings|Cài đặt", "target_id": "nav-settings", "timeout_ms": 10000 },
-          { "action": "wait", "ms": 1000 },
-          { "action": "click_text", "value": "Quick Sign In|Quick Sign-in|Đăng nhập nhanh", "timeout_ms": 8000 },
+          { "action": "click_text", "value": "Quick Sign In|Quick Sign-in|Đăng nhập nhanh", "timeout_ms": 20000 },
           { "action": "wait", "ms": 1500 },
           { "action": "home" },
           { "action": "wait", "ms": 1000 },
@@ -56,13 +56,13 @@ object DefaultConfig {
           { "action": "read_quick_code", "timeout_ms": 30000 },
           { "action": "launch_app", "value": "com.android.chrome" },
           { "action": "wait", "ms": 1500 },
-          { "action": "input_text", "value": "{{quick_code}}", "hint": "Enter code|Nhập mã", "timeout_ms": 10000 },
-          { "action": "wait", "ms": 800 },
-          { "action": "click_text", "value": "Continue|Tiếp tục", "timeout_ms": 8000 },
-          { "action": "wait", "ms": 1500 },
-          { "action": "click_text", "value": "Confirm|Xác nhận", "timeout_ms": 8000 },
-          { "action": "wait", "ms": 1500 },
-          { "action": "click_text", "value": "OK|Đồng ý", "timeout_ms": 8000 }
+          { "action": "input_text", "value": "{{quick_code}}", "hint": "Enter code|Nhập mã", "timeout_ms": 25000 },
+          { "action": "wait", "ms": 1000 },
+          { "action": "click_text", "value": "Continue|Tiếp tục", "timeout_ms": 20000 },
+          { "action": "wait", "ms": 2000 },
+          { "action": "click_text", "value": "Confirm|Xác nhận", "timeout_ms": 20000 },
+          { "action": "wait", "ms": 2000 },
+          { "action": "click_text", "value": "OK|Đồng ý", "timeout_ms": 20000 }
         ]
     """.trimIndent()
 }

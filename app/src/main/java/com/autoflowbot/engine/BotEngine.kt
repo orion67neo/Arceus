@@ -978,7 +978,7 @@ object BotEngine {
         val password = config.accountPassword
 
         if (username.isBlank() || password.isBlank()) {
-            BotRepository.logWarn("Chưa nhập Tài khoản hoặc Mật khẩu ở mục 4 để đăng nhập web.")
+            BotRepository.logError("Chưa nhập Tài khoản hoặc Mật khẩu ở mục 4! Hãy nhập và bấm Lưu cấu hình trước khi chạy.")
             return false
         }
 
@@ -992,6 +992,19 @@ object BotEngine {
             return AccessibilityNodeExt.findNodeByViewId(roots, "nav-settings") != null ||
                 AccessibilityNodeExt.findNodeByTextOptions(roots, loggedInHomePattern, exactOnly = true) != null ||
                 AccessibilityNodeExt.findNodeByTextOptions(roots, "Finish Account Set Up|Friends (|Bạn bè (") != null
+        }
+
+        // Chờ tối đa 30s cho trang web tải xong (hiện form đăng nhập, nút Tiếp tục trong trình duyệt, hoặc trang Home)
+        BotRepository.logInfo("Đang chờ trang web Roblox tải xong...")
+        val pageLoadDeadline = System.currentTimeMillis() + 30_000L
+        while (coroutineContext.isActive && System.currentTimeMillis() < pageLoadDeadline) {
+            val r = AccessibilityNodeExt.collectSearchRoots(service)
+            val ready = isOnLoginForm(r) ||
+                isOnLoggedInHome(r) ||
+                AccessibilityNodeExt.findNodeByTextOptions(r, continueBrowserPattern) != null ||
+                AccessibilityNodeExt.findEditableNode(r, targetId = null, hint = "Tên người dùng|Username|Email", index = 0) != null
+            if (ready) break
+            delay(500L)
         }
 
         for (attempt in 1..maxAttempts) {
@@ -1060,8 +1073,8 @@ object BotEngine {
                 AccessibilityNodeExt.performNodeClick(service, loginBtn)
             }
 
-            // Chờ tối đa 8s để theo dõi phản hồi sau khi bấm Đăng nhập
-            val checkDeadline = System.currentTimeMillis() + 8000L
+            // Chờ tối đa 12s để theo dõi phản hồi sau khi bấm Đăng nhập
+            val checkDeadline = System.currentTimeMillis() + 12_000L
             while (coroutineContext.isActive && System.currentTimeMillis() < checkDeadline) {
                 val checkRoots = AccessibilityNodeExt.collectSearchRoots(service)
                 if (!isOnLoginForm(checkRoots)) {
