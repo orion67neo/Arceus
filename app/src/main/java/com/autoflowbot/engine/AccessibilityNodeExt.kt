@@ -65,6 +65,13 @@ object AccessibilityNodeExt {
         for (root in roots) {
             traverse(root) { node ->
                 if (!includeInvisible && !node.isVisibleToUser) return@traverse
+                val viewId = node.viewIdResourceName?.lowercase().orEmpty()
+                val isBrowserAddressBar = viewId.endsWith("url_bar") ||
+                    viewId.endsWith("search_box_text") ||
+                    viewId.endsWith("location_bar") ||
+                    viewId.contains("omnibox")
+                if (isBrowserAddressBar) return@traverse
+
                 val text = node.text?.toString()?.trim().orEmpty()
                 val desc = node.contentDescription?.toString()?.trim().orEmpty()
                 val hintText = node.hintText?.toString()?.trim().orEmpty()

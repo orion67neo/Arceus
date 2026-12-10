@@ -209,38 +209,40 @@ class FloatingLogOverlayManager(private val context: Context) {
         }
         header.addView(btnClose)
 
-        // Hỗ trợ kéo cửa sổ PiP trên màn hình
+        // Hỗ trợ kéo cửa sổ PiP trên màn hình (trả true ở ACTION_DOWN để nhận ACTION_MOVE)
         var startX = 0
         var startY = 0
         var touchX = 0f
         var touchY = 0f
-        header.setOnTouchListener { _, event ->
+        val dragListener = View.OnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = params.x
                     startY = params.y
                     touchX = event.rawX
                     touchY = event.rawY
-                    false
+                    true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
-                    if (kotlin.math.abs(dx) > 4 || kotlin.math.abs(dy) > 4) {
-                        params.x = startX + dx
-                        params.y = startY + dy
-                        if (isAdded) {
-                            runCatching { windowManager.updateViewLayout(root, params) }
-                            updateOverlayBounds(root, params)
-                        }
-                        true
-                    } else {
-                        false
+                    params.x = startX + dx
+                    params.y = startY + dy
+                    if (isAdded) {
+                        runCatching { windowManager.updateViewLayout(root, params) }
+                        updateOverlayBounds(root, params)
                     }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (isAdded) updateOverlayBounds(root, params)
+                    true
                 }
                 else -> false
             }
         }
+        header.setOnTouchListener(dragListener)
+        title.setOnTouchListener(dragListener)
 
         root.addView(header, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
