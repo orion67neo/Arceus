@@ -18,13 +18,15 @@ object ScreenVisionHelper {
 
     /**
      * Tìm nút hình chữ nhật màu xanh dương có tam giác trắng ở giữa (trang chi tiết game Roblox).
+     * Xử lý cả khoảng ngắt màu trắng do hình tam giác ở chính giữa nút.
      */
     fun findBluePlayButton(bitmap: Bitmap): Rect? {
         val w = bitmap.width
         val h = bitmap.height
         val overlay = FloatingLogOverlayManager.currentOverlayRectOnScreen()
         val step = 4
-        val minRowBlueCount = (w * 0.18f / step).toInt().coerceAtLeast(10)
+        val minButtonWidth = (w * 0.25f).toInt().coerceAtLeast(100)
+        val maxWhiteGapPx = (w * 0.16f).toInt().coerceAtLeast(40)
 
         var bestRect: Rect? = null
         var bestScore = 0
@@ -33,29 +35,36 @@ object ScreenVisionHelper {
         val yEnd = (h * 0.70f).toInt()
         while (y < yEnd) {
             var runStart = -1
+            var lastBlueX = -1
             var x = 0
             while (x < w) {
-                val isBlue = isRobloxPlayBlue(bitmap.getPixel(x, y))
-                if (isBlue && runStart == -1) {
-                    runStart = x
-                } else if (!isBlue && runStart != -1) {
-                    val runWidth = x - runStart
-                    if (runWidth >= minRowBlueCount * step) {
-                        val expanded = expandBlueBox(bitmap, runStart, x, y)
-                        if (expanded != null && (overlay == null || !Rect.intersects(overlay, expanded))) {
-                            val whiteScore = countCenterWhitePixels(bitmap, expanded)
-                            if (whiteScore >= 6 && whiteScore > bestScore) {
-                                bestScore = whiteScore
-                                bestRect = expanded
+                val px = bitmap.getPixel(x, y)
+                val isBlue = isRobloxPlayBlue(px)
+                if (isBlue) {
+                    if (runStart == -1) runStart = x
+                    lastBlueX = x
+                } else if (runStart != -1) {
+                    val isBridgeable = isAchromaticWhite(px) && (x - lastBlueX) <= maxWhiteGapPx
+                    if (!isBridgeable) {
+                        val runWidth = lastBlueX - runStart
+                        if (runWidth >= minButtonWidth) {
+                            val expanded = expandBlueBox(bitmap, runStart, lastBlueX, y)
+                            if (expanded != null && (overlay == null || !Rect.intersects(overlay, expanded))) {
+                                val whiteScore = countCenterWhitePixels(bitmap, expanded)
+                                if (whiteScore >= 6 && whiteScore > bestScore) {
+                                    bestScore = whiteScore
+                                    bestRect = expanded
+                                }
                             }
                         }
+                        runStart = -1
+                        lastBlueX = -1
                     }
-                    runStart = -1
                 }
                 x += step
             }
-            if (runStart != -1 && (w - runStart) >= minRowBlueCount * step) {
-                val expanded = expandBlueBox(bitmap, runStart, w - 1, y)
+            if (runStart != -1 && (lastBlueX - runStart) >= minButtonWidth) {
+                val expanded = expandBlueBox(bitmap, runStart, lastBlueX, y)
                 if (expanded != null && (overlay == null || !Rect.intersects(overlay, expanded))) {
                     val whiteScore = countCenterWhitePixels(bitmap, expanded)
                     if (whiteScore >= 6 && whiteScore > bestScore) {
@@ -82,22 +91,23 @@ object ScreenVisionHelper {
         val h = bitmap.height
         val minDim = min(w, h)
         val minSize = (minDim * 0.055f).toInt().coerceAtLeast(36)
-        val maxSize = (minDim * 0.16f).toInt().coerceAtMost(150)
+        val maxSize = (minDim * 0.20f).toInt().coerceAtMost(210)
 
         val overlay = FloatingLogOverlayManager.currentOverlayRectOnScreen()
 
         // Tạo vùng loại trừ xung quanh chữ của menu game để tránh nhầm với nút Play/Servers/Items...
         val lobbyMenuLabels = setOf("units", "store", "items", "play", "trade", "summon", "dungeon", "servers")
+        val maxExpandUp = (h * 0.14f).toInt()
         val excludedRects = mutableListOf<Rect>()
         overlay?.let { excludedRects.add(it) }
         for (line in ocrLines) {
             if (lobbyMenuLabels.any { line.normalized == it || line.normalized.contains(it) }) {
                 val b = line.bounds
-                // Mở rộng lên trên 2.5 lần chiều cao chữ vì icon nút nằm ngay trên chữ
+                val expandUp = (b.height() * 4).coerceAtMost(maxExpandUp)
                 excludedRects.add(
                     Rect(
                         (b.left - 36).coerceAtLeast(0),
-                        (b.top - b.height() * 4).coerceAtLeast(0),
+                        (b.top - expandUp).coerceAtLeast(0),
                         (b.right + 36).coerceAtMost(w),
                         (b.bottom + 24).coerceAtMost(h)
                     )
@@ -141,23 +151,23 @@ object ScreenVisionHelper {
 
     /**
      * Tìm nút tam giác viền xanh lá bên trong đen (nút Execute trong trình chạy script NEO).
+     * Tách riêng từng cụm pixel xanh lá theo chiều ngang để KHÔNG gộp nhầm với icon Clipboard có tam giác xanh nhỏ ở bên trái.
      */
     fun findGreenPlayTriangle(bitmap: Bitmap): Rect? {
         val w = bitmap.width
         val h = bitmap.height
         val overlay = FloatingLogOverlayManager.currentOverlayRectOnScreen()
 
-        // Nút tam giác xanh lá nằm ở nửa dưới, khu vực giữa-phải khung editor (x: 45%..72%, y: 72%..96%)
+        // Nút tam giác xanh lá nằm ở nửa dưới, khu vực giữa-phải khung editor (x: 45%..72%, y: 74%..96%)
         val xStart = (w * 0.45f).toInt()
         val xEnd = (w * 0.72f).toInt()
-        val yStart = (h * 0.72f).toInt()
+        val yStart = (h * 0.74f).toInt()
         val yEnd = (h * 0.96f).toInt()
-
-        var minX = Int.MAX_VALUE
-        var minY = Int.MAX_VALUE
-        var maxX = Int.MIN_VALUE
-        var maxY = Int.MIN_VALUE
-        var count = 0
+        val colStep = 2
+        val numCols = ((xEnd - xStart) / colStep) + 1
+        val colCounts = IntArray(numCols)
+        val colMinY = IntArray(numCols) { Int.MAX_VALUE }
+        val colMaxY = IntArray(numCols) { Int.MIN_VALUE }
 
         var y = yStart
         while (y < yEnd) {
@@ -165,22 +175,65 @@ object ScreenVisionHelper {
             while (x < xEnd) {
                 if (overlay == null || !overlay.contains(x, y)) {
                     if (isNeoEmeraldGreen(bitmap.getPixel(x, y))) {
-                        if (x < minX) minX = x
-                        if (y < minY) minY = y
-                        if (x > maxX) maxX = x
-                        if (y > maxY) maxY = y
-                        count++
+                        val idx = (x - xStart) / colStep
+                        colCounts[idx]++
+                        if (y < colMinY[idx]) colMinY[idx] = y
+                        if (y > colMaxY[idx]) colMaxY[idx] = y
                     }
                 }
-                x += 2
+                x += colStep
             }
             y += 2
         }
 
-        if (count < 15) return null
-        val rect = Rect(minX, minY, maxX, maxY)
-        if (rect.width() < 10 || rect.height() < 10 || rect.width() > w * 0.2f) return null
-        return rect
+        val maxGapCols = ((w * 0.014f) / colStep).toInt().coerceAtLeast(6)
+        var bestRect: Rect? = null
+        var bestPixels = 0
+
+        var i = 0
+        while (i < numCols) {
+            if (colCounts[i] == 0) {
+                i++
+                continue
+            }
+            val cStart = i
+            var cEnd = i
+            var gap = 0
+            var totalPx = 0
+            var minY = Int.MAX_VALUE
+            var maxY = Int.MIN_VALUE
+
+            while (i < numCols) {
+                if (colCounts[i] > 0) {
+                    gap = 0
+                    cEnd = i
+                    totalPx += colCounts[i]
+                    if (colMinY[i] < minY) minY = colMinY[i]
+                    if (colMaxY[i] > maxY) maxY = colMaxY[i]
+                } else {
+                    gap++
+                    if (gap > maxGapCols) break
+                }
+                i++
+            }
+
+            if (totalPx >= 15) {
+                val rect = Rect(
+                    xStart + cStart * colStep,
+                    minY,
+                    xStart + cEnd * colStep,
+                    maxY
+                )
+                if (rect.width() in 10..(w * 0.14f).toInt() && rect.height() >= 10) {
+                    // Chọn cụm có nhiều pixel xanh nhất (tam giác lớn), nếu xấp xỉ nhau ưu tiên cụm bên phải
+                    if (totalPx > bestPixels || (totalPx >= bestPixels * 0.85 && bestRect != null && rect.centerX() > bestRect.centerX())) {
+                        bestPixels = totalPx
+                        bestRect = rect
+                    }
+                }
+            }
+        }
+        return bestRect
     }
 
     /**
@@ -379,11 +432,22 @@ object ScreenVisionHelper {
 
     private fun expandBlueBox(bitmap: Bitmap, xStart: Int, xEnd: Int, seedY: Int): Rect? {
         val h = bitmap.height
-        val midX = (xStart + xEnd) / 2
-        var top = seedY
-        while (top > 0 && isRobloxPlayBlue(bitmap.getPixel(midX, top - 1))) top--
-        var bottom = seedY
-        while (bottom < h - 1 && isRobloxPlayBlue(bitmap.getPixel(midX, bottom + 1))) bottom++
+        // Dò chiều cao tại cột xanh đặc ở 15% bên trái và 85% bên phải để KHÔNG bị chặn bởi tam giác trắng ở giữa
+        val probeX1 = (xStart + ((xEnd - xStart) * 0.15f).toInt()).coerceIn(xStart, xEnd)
+        val probeX2 = (xStart + ((xEnd - xStart) * 0.85f).toInt()).coerceIn(xStart, xEnd)
+
+        var top1 = seedY
+        while (top1 > 0 && isRobloxPlayBlue(bitmap.getPixel(probeX1, top1 - 1))) top1--
+        var bottom1 = seedY
+        while (bottom1 < h - 1 && isRobloxPlayBlue(bitmap.getPixel(probeX1, bottom1 + 1))) bottom1++
+
+        var top2 = seedY
+        while (top2 > 0 && isRobloxPlayBlue(bitmap.getPixel(probeX2, top2 - 1))) top2--
+        var bottom2 = seedY
+        while (bottom2 < h - 1 && isRobloxPlayBlue(bitmap.getPixel(probeX2, bottom2 + 1))) bottom2++
+
+        val top = min(top1, top2)
+        val bottom = max(bottom1, bottom2)
         val height = bottom - top
         if (height < 28 || height > (h * 0.16f).toInt()) return null
         return Rect(xStart, top, xEnd, bottom)
@@ -427,7 +491,7 @@ object ScreenVisionHelper {
         val r = (pixel shr 16) and 0xFF
         val g = (pixel shr 8) and 0xFF
         val b = pixel and 0xFF
-        return r <= 58 && g <= 68 && b <= 88
+        return r <= 68 && g <= 80 && b <= 105 && (b - r) <= 50
     }
 
     internal fun isAchromaticWhite(pixel: Int): Boolean {

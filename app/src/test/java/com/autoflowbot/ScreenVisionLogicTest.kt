@@ -16,9 +16,11 @@ class ScreenVisionLogicTest {
         assertTrue(ScreenVisionHelper.isRobloxPlayBlue(rgb(45, 100, 245)))
         assertFalse(ScreenVisionHelper.isRobloxPlayBlue(rgb(255, 255, 255)))
 
-        // Viền xanh dương + nền tối + hình con ngựa trắng của Arceus X NEO
+        // Viền xanh dương + nền tối (kể cả khi mờ trên nền trời sáng) + hình con ngựa trắng của Arceus X NEO
         assertTrue(ScreenVisionHelper.isArceusBorderBlue(rgb(25, 150, 245)))
         assertTrue(ScreenVisionHelper.isArceusDarkInterior(rgb(22, 34, 52)))
+        assertTrue(ScreenVisionHelper.isArceusDarkInterior(rgb(55, 72, 98)))
+        assertFalse(ScreenVisionHelper.isArceusDarkInterior(rgb(20, 140, 240)))
         assertTrue(ScreenVisionHelper.isAchromaticWhite(rgb(220, 224, 228)))
 
         // Nút Play trong lobby Anime Adventures (tay cầm màu cyan bão hòa) không được nhận nhầm là trắng

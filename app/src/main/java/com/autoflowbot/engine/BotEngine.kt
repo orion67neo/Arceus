@@ -200,6 +200,25 @@ object BotEngine {
 
         var activeConfig = configOverride ?: BotRepository.ensureLoaded()
 
+        // Nếu người dùng chọn bắt đầu từ Chặng 2 -> nhảy thẳng sang Chặng 2 ngay lập tức (không đồng bộ config, bỏ qua tải/cài & Chặng 1)
+        if (activeConfig.startStage == 2) {
+            BotRepository.logInfo("Bắt đầu trực tiếp từ Chặng 2 (bỏ qua đồng bộ/cài đặt và Chặng 1).")
+            Stage2Runner.run(
+                context = context,
+                serviceProvider = serviceProvider,
+                waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
+            )
+            BotRepository.updateRuntimeState(
+                isRunning = false,
+                status = BotStatus.COMPLETED,
+                currentStepDescription = "Đã hoàn tất Chặng 2!",
+                currentStepIndex = 20,
+                totalSteps = 20
+            )
+            BotRepository.logSuccess("Hoàn tất toàn bộ Chặng 2!")
+            return
+        }
+
         // 1. Đồng bộ cấu hình từ server nếu bật
         if (activeConfig.autoSyncOnRun) {
             if (RemoteConfigClient.isPlaceholderOrEmpty(activeConfig.remoteConfigUrl)) {
@@ -222,25 +241,6 @@ object BotEngine {
         }
 
         coroutineContext.ensureActive()
-
-        // Nếu người dùng chọn bắt đầu từ Chặng 2 -> nhảy thẳng sang Chặng 2 (bỏ qua tải/cài & Chặng 1)
-        if (activeConfig.startStage == 2) {
-            BotRepository.logInfo("Bắt đầu trực tiếp từ Chặng 2 (bỏ qua tải/cài và Chặng 1).")
-            Stage2Runner.run(
-                context = context,
-                serviceProvider = serviceProvider,
-                waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
-            )
-            BotRepository.updateRuntimeState(
-                isRunning = false,
-                status = BotStatus.COMPLETED,
-                currentStepDescription = "Đã hoàn tất Chặng 2!",
-                currentStepIndex = 20,
-                totalSteps = 20
-            )
-            BotRepository.logSuccess("Hoàn tất toàn bộ Chặng 2!")
-            return
-        }
 
         // 2. Parse và kiểm tra chuỗi bước (Chặng 1)
         val parsedSteps = BotSchemaParser.parseStepsArray(activeConfig.stepsJson).getOrElse { err ->
