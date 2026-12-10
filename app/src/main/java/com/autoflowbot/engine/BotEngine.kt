@@ -842,13 +842,6 @@ object BotEngine {
                     }
                     delay(300L)
                 }
-                if (step.fallbackXPct != null && step.fallbackYPct != null) {
-                    val dm = context.resources.displayMetrics
-                    val tapX = (dm.widthPixels * step.fallbackXPct).toInt()
-                    val tapY = (dm.heightPixels * step.fallbackYPct).toInt()
-                    BotRepository.logInfo("Fallback chạm tọa độ ($tapX, $tapY) cho '${step.value}'.")
-                    return AccessibilityNodeExt.dispatchTap(service, tapX, tapY)
-                }
                 false
             }
 
