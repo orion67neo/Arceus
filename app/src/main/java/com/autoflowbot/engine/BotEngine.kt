@@ -223,7 +223,26 @@ object BotEngine {
 
         coroutineContext.ensureActive()
 
-        // 2. Parse và kiểm tra chuỗi bước
+        // Nếu người dùng chọn bắt đầu từ Chặng 2 -> nhảy thẳng sang Chặng 2 (bỏ qua tải/cài & Chặng 1)
+        if (activeConfig.startStage == 2) {
+            BotRepository.logInfo("Bắt đầu trực tiếp từ Chặng 2 (bỏ qua tải/cài và Chặng 1).")
+            Stage2Runner.run(
+                context = context,
+                serviceProvider = serviceProvider,
+                waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
+            )
+            BotRepository.updateRuntimeState(
+                isRunning = false,
+                status = BotStatus.COMPLETED,
+                currentStepDescription = "Đã hoàn tất Chặng 2!",
+                currentStepIndex = 20,
+                totalSteps = 20
+            )
+            BotRepository.logSuccess("Hoàn tất toàn bộ Chặng 2!")
+            return
+        }
+
+        // 2. Parse và kiểm tra chuỗi bước (Chặng 1)
         val parsedSteps = BotSchemaParser.parseStepsArray(activeConfig.stepsJson).getOrElse { err ->
             throw IllegalArgumentException("JSON bước thao tác không hợp lệ: ${err.message}", err)
         }
@@ -384,14 +403,22 @@ object BotEngine {
             )
         }
 
+        // Sau khi hoàn tất Chặng 1 (20 bước) -> nối tiếp sang Chặng 2
+        coroutineContext.ensureActive()
+        Stage2Runner.run(
+            context = context,
+            serviceProvider = serviceProvider,
+            waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
+        )
+
         BotRepository.updateRuntimeState(
             isRunning = false,
             status = BotStatus.COMPLETED,
-            currentStepDescription = "Đã hoàn tất quy trình tự động hóa",
-            currentStepIndex = parsedSteps.size,
-            totalSteps = parsedSteps.size
+            currentStepDescription = "Đã hoàn tất Chặng 1 & Chặng 2!",
+            currentStepIndex = 20,
+            totalSteps = 20
         )
-        BotRepository.logSuccess("Hoàn tất toàn bộ quy trình tự động hóa!")
+        BotRepository.logSuccess("Hoàn tất toàn bộ quy trình (Chặng 1 + Chặng 2)!")
     }
 
     private suspend fun launchTargetAppWithFallback(

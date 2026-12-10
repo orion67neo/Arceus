@@ -1,0 +1,839 @@
+package com.autoflowbot.engine
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.view.accessibility.AccessibilityNodeInfo
+import com.autoflowbot.data.BotRepository
+import com.autoflowbot.installer.ApkInstallerHelper
+import com.autoflowbot.model.BotStatus
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlin.coroutines.coroutineContext
+
+/**
+ * Chặng 2: Vào Roblox -> tìm game Anime Adventures -> vào lobby game (chờ tối đa 15 phút, quá thì restart Roblox)
+ * -> tìm logo nổi Arceus (con ngựa trắng viền xanh) không bấm lung tung -> mở tab </> -> điền script BFLoader
+ * -> bấm nút Play xanh lá -> bấm Confirm -> đóng X -> chờ bảng đen/cam BigFroot hiện xong -> kéo thanh trái tìm Settings và bấm.
+ */
+object Stage2Runner {
+
+    private const val ROBLOX_PACKAGE = "com.roblox.client"
+    private const val TARGET_GAME_QUERY = "Anime Adventures"
+    private const val BF_LOADER_SCRIPT =
+        """loadstring(game:HttpGet("https://raw.githubusercontent.com/hanniii1/Loader/refs/heads/main/BFLoader.lua"))()"""
+
+    private const val MAX_LOBBY_LOAD_MS = 15L * 60L * 1000L // 15 phút
+    private const val MAX_GAME_JOIN_RESTARTS = 3
+
+    private val lobbyMenuKeywords = listOf(
+        "units", "store", "items", "play", "trade", "summon", "dungeon", "servers"
+    )
+    private val bigFrootKeywords = listOf(
+        "bigfroot", "announcements", "status", "stats", "account",
+        "macro", "auto play", "lobby", "webhook", "misc"
+    )
+
+    suspend fun run(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?,
+        waitIfPaused: suspend (String) -> Unit
+    ) {
+        BotRepository.logInfo("=== BẮT ĐẦU CHẶNG 2: Anime Adventures & BigFroot ===")
+
+        // Kiểm tra nhanh: nếu đang ở sẵn trong lobby Anime Adventures thì nhảy thẳng tới bước 9 (tìm logo Arceus)
+        var enteredGameLobby = false
+        val initialService = requireService(serviceProvider)
+        ApkInstallerHelper.launchTargetApp(initialService, ROBLOX_PACKAGE) ||
+            ApkInstallerHelper.launchTargetApp(context, ROBLOX_PACKAGE)
+        delay(1200L)
+        val preLines = ScreenOcrHelper.scanScreenLines(initialService)
+        val preMenuCount = lobbyMenuKeywords.count { kw ->
+            preLines.any { line -> line.normalized == kw || line.normalized.contains(kw) }
+        }
+        if (preMenuCount >= 5) {
+            BotRepository.logSuccess("Phát hiện đang ở sẵn lobby Anime Adventures ($preMenuCount/8 mục), nhảy thẳng tới bước tìm logo Arceus!")
+            enteredGameLobby = true
+        }
+
+        // Bước 1–8: Vòng lặp vào Roblox -> tìm game -> bấm Play -> đợi lobby (tối đa 15 phút, quá thì restart Roblox)
+        if (!enteredGameLobby) for (joinAttempt in 1..MAX_GAME_JOIN_RESTARTS) {
+            coroutineContext.ensureActive()
+            if (joinAttempt > 1) {
+                BotRepository.logWarn("Khởi động lại Roblox để vào lại game (lần $joinAttempt/$MAX_GAME_JOIN_RESTARTS)...")
+                forceStopRoblox(context, serviceProvider)
+            }
+
+            // 1. Mở Roblox & đợi vào lobby chính
+            stageStep(1, "Mở Roblox & đợi vào sảnh chính", waitIfPaused)
+            openRobloxAndWaitLobby(context, serviceProvider)
+
+            // 2. Bấm kính lúp mở thanh tìm kiếm game
+            stageStep(2, "Bấm kính lúp mở thanh tìm kiếm game", waitIfPaused)
+            openRobloxSearch(context, serviceProvider)
+
+            // 3. Nhập "Anime Adventures" và Enter
+            stageStep(3, "Tìm game '$TARGET_GAME_QUERY' và Enter", waitIfPaused)
+            searchAnimeAdventures(context, serviceProvider)
+
+            // 4. Bấm vào kết quả game Anime Adventures
+            stageStep(4, "Mở trang chi tiết game Anime Adventures", waitIfPaused)
+            openAnimeAdventuresDetails(context, serviceProvider)
+
+            // 5. Bấm nút tam giác trắng trong khung chữ nhật xanh dương
+            stageStep(5, "Bấm nút Play (tam giác trắng nền xanh dương)", waitIfPaused)
+            clickBluePlayButton(context, serviceProvider)
+
+            // 6–8. Đợi tối đa 15 phút cho menu lobby game (Units/Store/Items/Play/Trade/Summon/Dungeon/Servers) hiện đủ
+            stageStep(6, "Đợi game load đầy đủ menu lobby (tối đa 15 phút)", waitIfPaused)
+            if (waitForAnimeAdventuresLobby(serviceProvider, MAX_LOBBY_LOAD_MS)) {
+                enteredGameLobby = true
+                break
+            }
+            BotRepository.logWarn("Quá 15 phút chưa thấy đủ menu lobby Anime Adventures!")
+        }
+
+        if (!enteredGameLobby) {
+            throw IllegalStateException("Không thể vào lobby game Anime Adventures sau $MAX_GAME_JOIN_RESTARTS lần thử.")
+        }
+
+        // 9–12. Quét toàn màn hình tìm logo con ngựa trắng viền xanh (tuyệt đối không bấm lung tung) & xác nhận mở NEO
+        stageStep(9, "Quét tìm logo nổi Arceus (con ngựa trắng viền xanh) và mở", waitIfPaused)
+        findAndOpenArceusPanel(serviceProvider)
+
+        // 13. Chọn tab </> trên thanh công cụ trên cùng
+        stageStep(13, "Bấm tab </> mở trình soạn script", waitIfPaused)
+        openScriptEditorTab(context, serviceProvider)
+
+        // 14. Điền loadstring BFLoader.lua
+        stageStep(14, "Điền script BFLoader.lua vào trình soạn thảo", waitIfPaused)
+        inputLoaderScript(context, serviceProvider)
+
+        // 15. Bấm nút tam giác xanh lá bên trong đen
+        stageStep(15, "Bấm nút Play tam giác xanh lá", waitIfPaused)
+        clickGreenExecuteTriangle(context, serviceProvider)
+
+        // 16. Bấm Confirm trên hộp thoại Execute
+        stageStep(16, "Bấm Confirm xác nhận chạy script", waitIfPaused)
+        clickExecuteConfirm(serviceProvider)
+
+        // 17. Bấm dấu X đỏ để đóng bảng NEO
+        stageStep(17, "Bấm dấu X đóng bảng công cụ NEO", waitIfPaused)
+        closeNeoPanel(context, serviceProvider)
+
+        // 18. Chờ bảng đen pha cam BigFroot hiện đầy đủ
+        stageStep(18, "Đợi bảng BigFroot (đen/cam) hiện đầy đủ", waitIfPaused)
+        waitForBigFrootPanel(serviceProvider)
+
+        // 19–20. Kéo thanh công cụ bên trái xuống tìm Settings và bấm
+        stageStep(19, "Kéo thanh công cụ bên trái tìm & bấm Settings", waitIfPaused)
+        scrollLeftSidebarAndClickSettings(context, serviceProvider)
+
+        BotRepository.logSuccess("=== HOÀN TẤT CHẶNG 2 (ĐÃ BẤM SETTINGS) ===")
+    }
+
+    private suspend fun stageStep(
+        stepNum: Int,
+        title: String,
+        waitIfPaused: suspend (String) -> Unit
+    ) {
+        coroutineContext.ensureActive()
+        val label = "Chặng 2 - Bước $stepNum/20: $title"
+        waitIfPaused(label)
+        coroutineContext.ensureActive()
+        BotRepository.updateRuntimeState(
+            status = BotStatus.RUNNING_STEPS,
+            currentStepIndex = stepNum,
+            totalSteps = 20,
+            currentStepDescription = label
+        )
+        BotRepository.logInfo("[$label]")
+    }
+
+    private suspend fun openRobloxAndWaitLobby(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val service = requireService(serviceProvider)
+        ApkInstallerHelper.launchTargetApp(service, ROBLOX_PACKAGE) ||
+            ApkInstallerHelper.launchTargetApp(context, ROBLOX_PACKAGE)
+
+        val lobbyPattern = "For you|Recommended For You|Add Friends|Home|Charts|Avatar|Trang chủ"
+        val deadline = System.currentTimeMillis() + 35_000L
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            val s = requireService(serviceProvider)
+            val roots = AccessibilityNodeExt.collectSearchRoots(s)
+            if (AccessibilityNodeExt.findNodeByTextOptions(roots, lobbyPattern) != null) {
+                BotRepository.logSuccess("Đã vào được sảnh chính Roblox.")
+                delay(1000L)
+                return
+            }
+            val lines = ScreenOcrHelper.scanScreenLines(s)
+            if (ScreenOcrHelper.findTextRectInLines(lines, lobbyPattern) != null) {
+                BotRepository.logSuccess("OCR xác nhận đã vào sảnh chính Roblox.")
+                delay(1000L)
+                return
+            }
+            delay(800L)
+        }
+        throw IllegalStateException("Chờ quá lâu nhưng chưa thấy sảnh chính Roblox.")
+    }
+
+    private suspend fun openRobloxSearch(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val searchScreenPattern = "Try searching for|Cancel|Hủy|Search"
+        val deadline = System.currentTimeMillis() + 25_000L
+        var attempt = 0
+
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            attempt++
+            val s = requireService(serviceProvider)
+            val roots = AccessibilityNodeExt.collectSearchRoots(s)
+            val linesNow = ScreenOcrHelper.scanScreenLines(s)
+            if (isOnSearchInputScreen(roots, linesNow)) {
+                BotRepository.logSuccess("Đã mở thanh tìm kiếm game Roblox.")
+                return
+            }
+
+            val searchBtn = AccessibilityNodeExt.findNodeByTextOptions(roots, "Search|Tìm kiếm")
+            if (searchBtn != null) {
+                AccessibilityNodeExt.performNodeClick(s, searchBtn)
+            } else {
+                // Vị trí kính lúp góc trên bên phải thanh header Roblox (bên trái biểu tượng Robux & Chuông)
+                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+                val xPct = if (w > h) 0.78 else 0.725
+                val yPct = if (w > h) 0.065 else 0.043
+                val tx = (w * xPct).toInt()
+                val ty = (h * yPct).toInt()
+                BotRepository.logInfo("Chạm kính lúp tìm kiếm ($tx, $ty) lần $attempt...")
+                AccessibilityNodeExt.dispatchTap(s, tx, ty)
+            }
+
+            delay(1200L)
+            val afterRoots = AccessibilityNodeExt.collectSearchRoots(s)
+            val afterLines = ScreenOcrHelper.scanScreenLines(s)
+            if (isOnSearchInputScreen(afterRoots, afterLines)) {
+                BotRepository.logSuccess("Đã mở thanh tìm kiếm game Roblox.")
+                return
+            }
+        }
+        throw IllegalStateException("Không mở được thanh tìm kiếm (kính lúp) trong Roblox.")
+    }
+
+    private fun isOnSearchInputScreen(
+        roots: List<AccessibilityNodeInfo>,
+        lines: List<OcrLineBox>
+    ): Boolean {
+        val markers = "Try searching for|Thử tìm kiếm|Cancel|Hủy"
+        return AccessibilityNodeExt.findNodeByTextOptions(roots, markers) != null ||
+            ScreenOcrHelper.findTextRectInLines(lines, markers) != null
+    }
+
+    private suspend fun searchAnimeAdventures(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val resultPattern = "By Gomu|Items For You|UPD|Games"
+        val deadline = System.currentTimeMillis() + 30_000L
+
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            val s = requireService(serviceProvider)
+            val roots = AccessibilityNodeExt.collectSearchRoots(s)
+            val editNode = AccessibilityNodeExt.findEditableNode(
+                roots = roots,
+                targetId = null,
+                hint = "Search|Tìm kiếm",
+                index = 0
+            )
+            if (editNode != null) {
+                AccessibilityNodeExt.performInputText(editNode, TARGET_GAME_QUERY)
+                delay(400L)
+                // Thử Enter bằng ACTION_IME_ENTER (API 30+)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    editNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                }
+            } else {
+                // Nếu Roblox chưa mở EditText, chạm vào ô Search trên cùng
+                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+                AccessibilityNodeExt.dispatchTap(s, (w * 0.40).toInt(), (h * 0.06).toInt())
+                delay(500L)
+                continue
+            }
+
+            delay(1200L)
+
+            // Kiểm tra đã ra kết quả chưa
+            if (verifyAnyPresent(s, resultPattern)) {
+                BotRepository.logSuccess("Đã hiện danh sách kết quả tìm kiếm Anime Adventures.")
+                return
+            }
+
+            // Nếu Android 9/10 không hỗ trợ ACTION_IME_ENTER: bấm gợi ý 'anime adventures' hoặc phím Enter góc dưới phải bàn phím
+            val lines = ScreenOcrHelper.scanScreenLines(s)
+            val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+            val suggestion = lines.firstOrNull { line ->
+                line.normalized.contains("anime adventures") && line.bounds.top > (h * 0.09f).toInt()
+            }
+            if (suggestion != null) {
+                BotRepository.logInfo("Bấm gợi ý tìm kiếm '${suggestion.text}'...")
+                AccessibilityNodeExt.dispatchTap(s, suggestion.bounds.centerX(), suggestion.bounds.centerY())
+            } else {
+                BotRepository.logInfo("Bấm phím Enter/Search góc dưới phải bàn phím...")
+                AccessibilityNodeExt.dispatchTap(s, (w * 0.92).toInt(), (h * 0.94).toInt())
+            }
+
+            // Chờ 3s xem kết quả đã hiện chưa
+            val waitRes = System.currentTimeMillis() + 3500L
+            while (coroutineContext.isActive && System.currentTimeMillis() < waitRes) {
+                if (verifyAnyPresent(s, resultPattern)) {
+                    BotRepository.logSuccess("Đã hiện kết quả tìm kiếm Anime Adventures.")
+                    return
+                }
+                delay(450L)
+            }
+        }
+        throw IllegalStateException("Không tải được kết quả tìm kiếm cho '$TARGET_GAME_QUERY'.")
+    }
+
+    private suspend fun openAnimeAdventuresDetails(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val detailsPattern = "Maturity|Description|Notify|active"
+        val deadline = System.currentTimeMillis() + 25_000L
+        var attempt = 0
+
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            attempt++
+            val s = requireService(serviceProvider)
+            if (verifyAnyPresent(s, detailsPattern)) {
+                BotRepository.logSuccess("Đã vào trang chi tiết game Anime Adventures.")
+                return
+            }
+
+            val lines = ScreenOcrHelper.scanScreenLines(s)
+            val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+            val titleLine = lines.firstOrNull {
+                it.normalized.contains("anime adventures") && it.bounds.top > (h * 0.15f).toInt()
+            } ?: lines.firstOrNull {
+                it.normalized.contains("upd") && it.bounds.top > (h * 0.15f).toInt()
+            }
+
+            if (titleLine != null) {
+                if (attempt % 2 == 1) {
+                    // Lần lẻ: bấm vào bức ảnh to ngay phía trên tên game
+                    val imgY = (titleLine.bounds.top - h * 0.14).toInt().coerceAtLeast((h * 0.22).toInt())
+                    BotRepository.logInfo("Bấm ảnh game Anime Adventures (${w / 2}, $imgY)...")
+                    AccessibilityNodeExt.dispatchTap(s, w / 2, imgY)
+                } else {
+                    // Lần chẵn: bấm trực tiếp vào dòng tên game bên cạnh chữ UPD
+                    BotRepository.logInfo("Bấm tên game '${titleLine.text}' (${titleLine.bounds.centerX()}, ${titleLine.bounds.centerY()})...")
+                    AccessibilityNodeExt.dispatchTap(s, titleLine.bounds.centerX(), titleLine.bounds.centerY())
+                }
+            } else {
+                // Fallback bấm giữa ảnh đầu tiên
+                AccessibilityNodeExt.dispatchTap(s, w / 2, (h * 0.40).toInt())
+            }
+
+            val waitEnd = System.currentTimeMillis() + 3000L
+            while (coroutineContext.isActive && System.currentTimeMillis() < waitEnd) {
+                if (verifyAnyPresent(s, detailsPattern)) {
+                    BotRepository.logSuccess("Đã mở trang chi tiết game Anime Adventures.")
+                    return
+                }
+                delay(400L)
+            }
+        }
+        throw IllegalStateException("Không mở được trang chi tiết game Anime Adventures.")
+    }
+
+    private suspend fun clickBluePlayButton(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val detailsPattern = "Maturity|Description|Notify"
+        val deadline = System.currentTimeMillis() + 25_000L
+        var attempt = 0
+
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            attempt++
+            val s = requireService(serviceProvider)
+            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            val blueRect = try {
+                bmp?.let { ScreenVisionHelper.findBluePlayButton(it) }
+            } finally {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+            }
+
+            if (blueRect != null) {
+                BotRepository.logInfo("Phát hiện nút Play xanh dương tại (${blueRect.centerX()}, ${blueRect.centerY()}), đang bấm...")
+                AccessibilityNodeExt.dispatchTap(s, blueRect.centerX(), blueRect.centerY())
+            } else {
+                // Fallback theo vị trí dưới chữ Gomu
+                val gomuLine = lines.firstOrNull { it.normalized.contains("gomu") }
+                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+                val tx = if (gomuLine != null) (w * 0.76).toInt() else (w * 0.76).toInt()
+                val ty = if (gomuLine != null) (gomuLine.bounds.bottom + (h * 0.045).toInt()) else (h * 0.345).toInt()
+                BotRepository.logInfo("Fallback bấm nút Play xanh dương ($tx, $ty) lần $attempt...")
+                AccessibilityNodeExt.dispatchTap(s, tx, ty)
+            }
+
+            delay(2500L)
+            val afterLines = ScreenOcrHelper.scanScreenLines(s)
+            val stillOnDetails = ScreenOcrHelper.findTextRectInLines(afterLines, detailsPattern) != null
+            if (!stillOnDetails) {
+                BotRepository.logSuccess("Đã bấm nút Play, game đang bắt đầu tải...")
+                return
+            }
+        }
+        throw IllegalStateException("Bấm nút Play xanh dương không thành công.")
+    }
+
+    private suspend fun waitForAnimeAdventuresLobby(
+        serviceProvider: () -> AccessibilityService?,
+        timeoutMs: Long
+    ): Boolean {
+        val startMs = System.currentTimeMillis()
+        val deadline = startMs + timeoutMs
+        var lastLogMinute = -1L
+
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            val s = requireService(serviceProvider)
+            val lines = ScreenOcrHelper.scanScreenLines(s)
+
+            val matchedMenu = lobbyMenuKeywords.filter { kw ->
+                lines.any { line -> line.normalized == kw || line.normalized.contains(kw) }
+            }
+
+            if (matchedMenu.size >= 5) {
+                BotRepository.logSuccess("Phát hiện đầy đủ menu lobby Anime Adventures (${matchedMenu.size}/8: ${matchedMenu.joinToString()}).")
+                delay(2000L)
+                // Xác nhận lại lần 2 để chắc chắn UI đã ổn định hoàn toàn
+                val confirmLines = ScreenOcrHelper.scanScreenLines(s)
+                val confirmCount = lobbyMenuKeywords.count { kw ->
+                    confirmLines.any { line -> line.normalized == kw || line.normalized.contains(kw) }
+                }
+                if (confirmCount >= 4) {
+                    return true
+                }
+            }
+
+            val elapsedMin = (System.currentTimeMillis() - startMs) / 60_000L
+            if (elapsedMin != lastLogMinute) {
+                lastLogMinute = elapsedMin
+                BotRepository.logInfo("Đang đợi lobby Anime Adventures (${elapsedMin}/15 phút, đã thấy ${matchedMenu.size}/8 mục)...")
+            }
+
+            delay(3500L)
+        }
+        return false
+    }
+
+    private suspend fun forceStopRoblox(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val s = requireService(serviceProvider)
+        s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        delay(800L)
+
+        val settingsIntent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$ROBLOX_PACKAGE")
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { s.startActivity(settingsIntent) }
+            .onFailure { runCatching { context.startActivity(settingsIntent) } }
+
+        delay(1500L)
+        val forceStopPattern = "Buộc dừng|Force stop|FORCE STOP"
+        val confirmPattern = "OK|Buộc dừng|Force stop|Đồng ý"
+
+        val stopDeadline = System.currentTimeMillis() + 8000L
+        while (coroutineContext.isActive && System.currentTimeMillis() < stopDeadline) {
+            val roots = AccessibilityNodeExt.collectSearchRoots(s)
+            val stopNode = AccessibilityNodeExt.findNodeByTextOptions(roots, forceStopPattern)
+            if (stopNode != null && stopNode.isEnabled) {
+                AccessibilityNodeExt.performNodeClick(s, stopNode)
+                delay(800L)
+                val confirmRoots = AccessibilityNodeExt.collectSearchRoots(s)
+                val okNode = AccessibilityNodeExt.findNodeByTextOptions(confirmRoots, confirmPattern, index = -1)
+                if (okNode != null) {
+                    AccessibilityNodeExt.performNodeClick(s, okNode)
+                }
+                BotRepository.logInfo("Đã buộc dừng app Roblox.")
+                delay(1500L)
+                return
+            }
+            delay(400L)
+        }
+        BotRepository.logWarn("Không bấm được Buộc dừng Roblox, sẽ mở lại trực tiếp.")
+    }
+
+    private suspend fun findAndOpenArceusPanel(
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val neoPanelPattern = "Arceus Hub|Best Scripts|Gravity|Keyless|NEO"
+        val deadline = System.currentTimeMillis() + 30_000L
+        var clickCount = 0
+
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            val s = requireService(serviceProvider)
+            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+
+            // Nếu giao diện NEO đã mở sẵn thì xong ngay
+            if (ScreenOcrHelper.findTextRectInLines(lines, neoPanelPattern) != null) {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                BotRepository.logSuccess("Đã xác nhận giao diện Arceus X NEO đang mở.")
+                return
+            }
+
+            val iconRect = try {
+                bmp?.let { ScreenVisionHelper.findArceusFloatingIcon(it, lines) }
+            } finally {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+            }
+
+            if (iconRect != null) {
+                clickCount++
+                BotRepository.logInfo(
+                    "Tìm thấy logo Arceus (con ngựa trắng viền xanh) tại (${iconRect.centerX()}, ${iconRect.centerY()}), kích thước ${iconRect.width()}x${iconRect.height()}, bấm lần $clickCount..."
+                )
+                AccessibilityNodeExt.dispatchTap(s, iconRect.centerX(), iconRect.centerY())
+
+                // Đợi tối đa 4s xem bảng NEO có hiện lên không
+                val verifyEnd = System.currentTimeMillis() + 4000L
+                while (coroutineContext.isActive && System.currentTimeMillis() < verifyEnd) {
+                    val verifyLines = ScreenOcrHelper.scanScreenLines(s)
+                    if (ScreenOcrHelper.findTextRectInLines(verifyLines, neoPanelPattern) != null) {
+                        BotRepository.logSuccess("Xác nhận đã mở bảng giao diện Arceus X NEO!")
+                        return
+                    }
+                    delay(500L)
+                }
+
+                if (clickCount >= 4) {
+                    throw IllegalStateException("Đã bấm logo Arceus $clickCount lần nhưng không thấy giao diện NEO mở lên.")
+                }
+            } else {
+                // Tuyệt đối KHÔNG bấm lung tung khi chưa phát hiện chắc chắn logo Arceus
+                BotRepository.logInfo("Đang quét tìm logo con ngựa trắng viền xanh (không bấm lung tung)...")
+                delay(1200L)
+            }
+        }
+        throw IllegalStateException("Không tìm thấy logo Arceus (con ngựa trắng viền xanh) trên màn hình để mở bảng NEO.")
+    }
+
+    private suspend fun openScriptEditorTab(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val editorPattern = "Files|Search scripts|Script n"
+        val deadline = System.currentTimeMillis() + 20_000L
+        val xCandidates = listOf(0.545, 0.525, 0.565)
+        var attempt = 0
+
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            attempt++
+            val s = requireService(serviceProvider)
+            val lines = ScreenOcrHelper.scanScreenLines(s)
+            if (ScreenOcrHelper.findTextRectInLines(lines, editorPattern) != null) {
+                BotRepository.logSuccess("Đã mở tab </> trình soạn thảo script.")
+                return
+            }
+
+            val codeTabRect = ScreenOcrHelper.findTextRectInLines(lines, "</>")
+            if (codeTabRect != null) {
+                BotRepository.logInfo("OCR thấy '</>' tại (${codeTabRect.centerX()}, ${codeTabRect.centerY()}), đang bấm...")
+                AccessibilityNodeExt.dispatchTap(s, codeTabRect.centerX(), codeTabRect.centerY())
+            } else {
+                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+                val xPct = xCandidates[(attempt - 1) % xCandidates.size]
+                val tx = (w * xPct).toInt()
+                val ty = (h * 0.068).toInt()
+                BotRepository.logInfo("Chạm tab </> trên thanh trên cùng ($tx, $ty) lần $attempt...")
+                AccessibilityNodeExt.dispatchTap(s, tx, ty)
+            }
+
+            delay(1200L)
+            val afterLines = ScreenOcrHelper.scanScreenLines(s)
+            if (ScreenOcrHelper.findTextRectInLines(afterLines, editorPattern) != null) {
+                BotRepository.logSuccess("Xác nhận đã mở tab </> trình soạn thảo script.")
+                return
+            }
+        }
+        throw IllegalStateException("Không mở được tab </> trên thanh công cụ NEO.")
+    }
+
+    private suspend fun inputLoaderScript(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val scriptVerifyPattern = "loadstring|BFLoader|hanniii1|HttpGet"
+
+        // Luôn chép sẵn script vào Clipboard hệ thống
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("bf_loader", BF_LOADER_SCRIPT))
+        }
+
+        val deadline = System.currentTimeMillis() + 25_000L
+        var attempt = 0
+
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            attempt++
+            val s = requireService(serviceProvider)
+            val currentLines = ScreenOcrHelper.scanScreenLines(s)
+            if (ScreenOcrHelper.findTextRectInLines(currentLines, scriptVerifyPattern) != null) {
+                BotRepository.logSuccess("Xác nhận đã điền script BFLoader vào trình soạn thảo.")
+                return
+            }
+
+            val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+
+            if (attempt % 2 == 1) {
+                // Cách 1: Bấm nút dán từ Clipboard (icon thứ 3 dưới khung editor, bên trái nút Play xanh lá)
+                val pasteX = (w * 0.452).toInt()
+                val pasteY = (h * 0.865).toInt()
+                BotRepository.logInfo("Thử dán script bằng nút Clipboard ($pasteX, $pasteY) lần $attempt...")
+                AccessibilityNodeExt.dispatchTap(s, pasteX, pasteY)
+                delay(1000L)
+            } else {
+                // Cách 2: Chạm vào vùng code để mở EditText ẩn của Roblox rồi điền bằng ACTION_SET_TEXT
+                val editorX = (w * 0.30).toInt()
+                val editorY = (h * 0.34).toInt()
+                BotRepository.logInfo("Chạm vùng nhập code ($editorX, $editorY) để điền script lần $attempt...")
+                AccessibilityNodeExt.dispatchTap(s, editorX, editorY)
+                delay(700L)
+
+                val roots = AccessibilityNodeExt.collectSearchRoots(s)
+                val editNode = AccessibilityNodeExt.findEditableNode(roots, targetId = null, hint = null, index = 0)
+                if (editNode != null) {
+                    AccessibilityNodeExt.performInputText(editNode, BF_LOADER_SCRIPT)
+                    delay(400L)
+                    // Ẩn bàn phím để không che nút Play xanh lá
+                    s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                    delay(700L)
+                }
+            }
+
+            val verifyLines = ScreenOcrHelper.scanScreenLines(s)
+            if (ScreenOcrHelper.findTextRectInLines(verifyLines, scriptVerifyPattern) != null) {
+                BotRepository.logSuccess("Xác nhận script BFLoader đã hiển thị trong trình soạn thảo!")
+                return
+            }
+        }
+        throw IllegalStateException("Không điền được script BFLoader vào ô code.")
+    }
+
+    private suspend fun clickGreenExecuteTriangle(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val confirmDialogPattern = "Execute|Confirm"
+        val deadline = System.currentTimeMillis() + 20_000L
+        var attempt = 0
+
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            attempt++
+            val s = requireService(serviceProvider)
+            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            if (ScreenOcrHelper.findTextRectInLines(lines, confirmDialogPattern) != null) {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                BotRepository.logSuccess("Hộp thoại Execute / Confirm đã hiện.")
+                return
+            }
+
+            val greenRect = try {
+                bmp?.let { ScreenVisionHelper.findGreenPlayTriangle(it) }
+            } finally {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+            }
+
+            if (greenRect != null) {
+                BotRepository.logInfo("Phát hiện nút tam giác xanh lá tại (${greenRect.centerX()}, ${greenRect.centerY()}), đang bấm...")
+                AccessibilityNodeExt.dispatchTap(s, greenRect.centerX(), greenRect.centerY())
+            } else {
+                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+                val tx = (w * 0.610).toInt()
+                val ty = (h * 0.865).toInt()
+                BotRepository.logInfo("Fallback bấm nút tam giác xanh lá ($tx, $ty) lần $attempt...")
+                AccessibilityNodeExt.dispatchTap(s, tx, ty)
+            }
+
+            delay(1500L)
+            val afterLines = ScreenOcrHelper.scanScreenLines(s)
+            if (ScreenOcrHelper.findTextRectInLines(afterLines, confirmDialogPattern) != null) {
+                BotRepository.logSuccess("Xác nhận hộp thoại Execute / Confirm đã xuất hiện!")
+                return
+            }
+        }
+        throw IllegalStateException("Bấm nút tam giác xanh lá nhưng không thấy hộp thoại Confirm.")
+    }
+
+    private suspend fun clickExecuteConfirm(
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val deadline = System.currentTimeMillis() + 20_000L
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            val s = requireService(serviceProvider)
+            val lines = ScreenOcrHelper.scanScreenLines(s)
+            val confirmRect = ScreenOcrHelper.findTextRectInLines(lines, "Confirm|Xác nhận")
+            if (confirmRect != null) {
+                BotRepository.logInfo("OCR thấy 'Confirm' tại (${confirmRect.centerX()}, ${confirmRect.centerY()}), đang bấm...")
+                AccessibilityNodeExt.dispatchTap(s, confirmRect.centerX(), confirmRect.centerY())
+                delay(1500L)
+                val afterLines = ScreenOcrHelper.scanScreenLines(s)
+                if (ScreenOcrHelper.findTextRectInLines(afterLines, "Execute Script|Confirm") == null) {
+                    BotRepository.logSuccess("Đã bấm Confirm chạy script thành công!")
+                    return
+                }
+            } else if (ScreenOcrHelper.findTextRectInLines(lines, "Execute Script") == null) {
+                BotRepository.logSuccess("Hộp thoại Confirm đã đóng.")
+                return
+            }
+            delay(500L)
+        }
+        throw IllegalStateException("Không bấm được nút Confirm xác nhận chạy script.")
+    }
+
+    private suspend fun closeNeoPanel(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val neoOpenPattern = "Files|Search scripts|Arceus Hub|NEO"
+        val deadline = System.currentTimeMillis() + 20_000L
+        var attempt = 0
+
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            attempt++
+            val s = requireService(serviceProvider)
+            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            if (ScreenOcrHelper.findTextRectInLines(lines, neoOpenPattern) == null) {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                BotRepository.logSuccess("Đã đóng bảng công cụ NEO.")
+                return
+            }
+
+            val redXRect = try {
+                bmp?.let { ScreenVisionHelper.findRedCloseButton(it) }
+            } finally {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+            }
+
+            if (redXRect != null) {
+                BotRepository.logInfo("Phát hiện nút X đỏ tại (${redXRect.centerX()}, ${redXRect.centerY()}), đang bấm...")
+                AccessibilityNodeExt.dispatchTap(s, redXRect.centerX(), redXRect.centerY())
+            } else {
+                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+                val tx = (w * 0.958).toInt()
+                val ty = (h * 0.068).toInt()
+                BotRepository.logInfo("Fallback bấm nút X đóng bảng NEO ($tx, $ty) lần $attempt...")
+                AccessibilityNodeExt.dispatchTap(s, tx, ty)
+            }
+
+            delay(1200L)
+            val afterLines = ScreenOcrHelper.scanScreenLines(s)
+            if (ScreenOcrHelper.findTextRectInLines(afterLines, neoOpenPattern) == null) {
+                BotRepository.logSuccess("Xác nhận đã đóng bảng công cụ NEO.")
+                return
+            }
+        }
+        throw IllegalStateException("Không đóng được bảng công cụ NEO bằng nút X.")
+    }
+
+    private suspend fun waitForBigFrootPanel(
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val deadline = System.currentTimeMillis() + 180_000L // Tối đa 3 phút vì script có thể tải hơi lâu
+        var pollCount = 0
+
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            pollCount++
+            val s = requireService(serviceProvider)
+            val lines = ScreenOcrHelper.scanScreenLines(s)
+            val matched = bigFrootKeywords.filter { kw ->
+                lines.any { line -> line.normalized == kw || line.normalized.contains(kw) }
+            }
+
+            if (matched.size >= 3) {
+                BotRepository.logInfo("Phát hiện bảng BigFroot (${matched.size} mục: ${matched.joinToString()}), đang xác nhận load xong...")
+                delay(1800L)
+                val confirmLines = ScreenOcrHelper.scanScreenLines(s)
+                val confirmMatched = bigFrootKeywords.count { kw ->
+                    confirmLines.any { line -> line.normalized == kw || line.normalized.contains(kw) }
+                }
+                if (confirmMatched >= 3) {
+                    BotRepository.logSuccess("Xác nhận bảng BigFroot (đen/cam) đã hiện hoàn chỉnh!")
+                    return
+                }
+            }
+
+            if (pollCount % 5 == 0) {
+                BotRepository.logInfo("Đang đợi bảng BigFroot xuất hiện (đã thấy ${matched.size} dấu hiệu)...")
+            }
+            delay(2000L)
+        }
+        throw IllegalStateException("Quá 3 phút nhưng bảng BigFroot chưa hiện lên.")
+    }
+
+    private suspend fun scrollLeftSidebarAndClickSettings(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?
+    ) {
+        val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+        val sidebarMaxX = (w * 0.30).toInt()
+
+        for (swipeAttempt in 1..8) {
+            coroutineContext.ensureActive()
+            val s = requireService(serviceProvider)
+            val lines = ScreenOcrHelper.scanScreenLines(s)
+
+            // Chỉ tìm chữ 'Settings' nằm ở thanh công cụ bên trái (x < 30% chiều rộng màn hình)
+            val settingsLine = lines.firstOrNull { line ->
+                (line.normalized == "settings" || line.normalized == "setting") &&
+                    line.bounds.centerX() <= sidebarMaxX
+            }
+
+            if (settingsLine != null) {
+                BotRepository.logInfo(
+                    "Tìm thấy 'Settings' trên thanh trái tại (${settingsLine.bounds.centerX()}, ${settingsLine.bounds.centerY()}), đang bấm..."
+                )
+                AccessibilityNodeExt.dispatchTap(s, settingsLine.bounds.centerX(), settingsLine.bounds.centerY())
+                delay(1000L)
+                BotRepository.logSuccess("Đã bấm vào Settings trên BigFroot!")
+                return
+            }
+
+            // Vuốt thanh bên trái đi lên (kéo danh sách xuống để lộ mục Other -> Settings ở phía dưới)
+            val swipeX = (w * 0.11).toInt()
+            val startY = (h * 0.74).toInt()
+            val endY = (h * 0.28).toInt()
+            BotRepository.logInfo("Kéo thanh công cụ bên trái xuống tìm Settings (lần $swipeAttempt/8)...")
+            AccessibilityNodeExt.dispatchSwipe(s, swipeX, startY, swipeX, endY, 450L)
+            delay(900L)
+        }
+        throw IllegalStateException("Không tìm thấy mục Settings sau 8 lần kéo thanh công cụ bên trái.")
+    }
+
+    private suspend fun verifyAnyPresent(service: AccessibilityService, pattern: String): Boolean {
+        val roots = AccessibilityNodeExt.collectSearchRoots(service)
+        if (AccessibilityNodeExt.findNodeByTextOptions(roots, pattern) != null) return true
+        val lines = ScreenOcrHelper.scanScreenLines(service)
+        return ScreenOcrHelper.findTextRectInLines(lines, pattern) != null
+    }
+
+    private fun requireService(serviceProvider: () -> AccessibilityService?): AccessibilityService {
+        return serviceProvider()
+            ?: throw IllegalStateException("Mất kết nối AccessibilityService trong Chặng 2.")
+    }
+}

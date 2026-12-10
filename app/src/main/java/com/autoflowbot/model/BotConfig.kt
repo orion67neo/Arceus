@@ -15,5 +15,6 @@ data class BotConfig(
     val accountUsername: String = DefaultConfig.DEFAULT_ACCOUNT_USERNAME,
     val accountPassword: String = DefaultConfig.DEFAULT_ACCOUNT_PASSWORD,
     val autoFillLogin: Boolean = DefaultConfig.DEFAULT_AUTO_FILL_LOGIN,
+    val startStage: Int = 1,
     val stepsJson: String = DefaultConfig.DEFAULT_STEPS_JSON
 )

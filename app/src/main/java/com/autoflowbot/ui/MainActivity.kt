@@ -243,6 +243,8 @@ fun AutoFlowBotScreen(
             ControlAndLogCard(
                 runtimeState = runtimeState,
                 logs = logs,
+                startStage = uiState.startStage,
+                onStartStageChange = viewModel::onStartStageChange,
                 onSaveConfig = { viewModel.saveConfig(showToast = true) },
                 onStartBot = {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !ocrCaptureReady) {
@@ -770,6 +772,8 @@ private fun QuickSettingsCard(
 private fun ControlAndLogCard(
     runtimeState: BotRuntimeState,
     logs: List<BotLogEntry>,
+    startStage: Int,
+    onStartStageChange: (Int) -> Unit,
     onSaveConfig: () -> Unit,
     onStartBot: () -> Unit,
     onEmergencyStop: () -> Unit,
@@ -811,6 +815,61 @@ private fun ControlAndLogCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Chọn chặng bắt đầu (Chặng 1: từ đầu, Chặng 2: vào Roblox -> Anime Adventures -> Script -> Settings)
+        Text(
+            text = "Bắt đầu chạy từ:",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (startStage == 1) {
+                Button(
+                    onClick = { onStartStageChange(1) },
+                    enabled = !runtimeState.isRunning,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                ) {
+                    Text("Chặng 1 (Từ đầu)", fontSize = 13.sp)
+                }
+            } else {
+                OutlinedButton(
+                    onClick = { onStartStageChange(1) },
+                    enabled = !runtimeState.isRunning,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                ) {
+                    Text("Chặng 1 (Từ đầu)", fontSize = 13.sp)
+                }
+            }
+
+            if (startStage == 2) {
+                Button(
+                    onClick = { onStartStageChange(2) },
+                    enabled = !runtimeState.isRunning,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                ) {
+                    Text("Chặng 2 (Vào game)", fontSize = 13.sp)
+                }
+            } else {
+                OutlinedButton(
+                    onClick = { onStartStageChange(2) },
+                    enabled = !runtimeState.isRunning,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                ) {
+                    Text("Chặng 2 (Vào game)", fontSize = 13.sp)
+                }
             }
         }
 

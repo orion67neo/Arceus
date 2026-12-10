@@ -205,17 +205,24 @@ object AccessibilityNodeExt {
             }
         }
 
-        // Loại bỏ các thanh tìm kiếm ("Tìm kiếm" / "Search") khỏi danh sách ô nhập liệu
-        val nonSearchNodes = editableNodes.filterNot { node ->
-            val h = node.hintText?.toString()?.trim().orEmpty()
-            val t = node.text?.toString()?.trim().orEmpty()
-            val d = node.contentDescription?.toString()?.trim().orEmpty()
-            h.contains("tìm kiếm", ignoreCase = true) ||
-                h.contains("search", ignoreCase = true) ||
-                t.contains("tìm kiếm", ignoreCase = true) ||
-                t.contains("search", ignoreCase = true) ||
-                d.contains("tìm kiếm", ignoreCase = true) ||
-                d.contains("search", ignoreCase = true)
+        val wantsSearchBox = !hint.isNullOrBlank() &&
+            (hint.contains("search", ignoreCase = true) || hint.contains("tìm kiếm", ignoreCase = true))
+
+        // Loại bỏ các thanh tìm kiếm ("Tìm kiếm" / "Search") trừ khi bước yêu cầu rõ hint tìm kiếm
+        val nonSearchNodes = if (wantsSearchBox) {
+            editableNodes
+        } else {
+            editableNodes.filterNot { node ->
+                val h = node.hintText?.toString()?.trim().orEmpty()
+                val t = node.text?.toString()?.trim().orEmpty()
+                val d = node.contentDescription?.toString()?.trim().orEmpty()
+                h.contains("tìm kiếm", ignoreCase = true) ||
+                    h.contains("search", ignoreCase = true) ||
+                    t.contains("tìm kiếm", ignoreCase = true) ||
+                    t.contains("search", ignoreCase = true) ||
+                    d.contains("tìm kiếm", ignoreCase = true) ||
+                    d.contains("search", ignoreCase = true)
+            }
         }
         val pool = if (nonSearchNodes.isNotEmpty()) nonSearchNodes else editableNodes
 

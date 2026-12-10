@@ -49,6 +49,7 @@ object BotRepository {
     private val KEY_ACCOUNT_USERNAME = stringPreferencesKey("account_username")
     private val KEY_ACCOUNT_PASSWORD = stringPreferencesKey("account_password")
     private val KEY_AUTO_FILL_LOGIN = booleanPreferencesKey("auto_fill_login")
+    private val KEY_START_STAGE = intPreferencesKey("start_stage")
     private val KEY_STEPS_JSON = stringPreferencesKey("steps_json")
 
     private lateinit var appContext: Context
@@ -115,6 +116,7 @@ object BotRepository {
                 accountUsername = prefs[KEY_ACCOUNT_USERNAME] ?: DefaultConfig.DEFAULT_ACCOUNT_USERNAME,
                 accountPassword = prefs[KEY_ACCOUNT_PASSWORD] ?: DefaultConfig.DEFAULT_ACCOUNT_PASSWORD,
                 autoFillLogin = prefs[KEY_AUTO_FILL_LOGIN] ?: DefaultConfig.DEFAULT_AUTO_FILL_LOGIN,
+                startStage = (prefs[KEY_START_STAGE] ?: 1).coerceIn(1, 2),
                 stepsJson = if (needsBundledStepsUpgrade) {
                     DefaultConfig.DEFAULT_STEPS_JSON
                 } else {
@@ -173,6 +175,7 @@ object BotRepository {
             prefs[KEY_ACCOUNT_USERNAME] = config.accountUsername
             prefs[KEY_ACCOUNT_PASSWORD] = config.accountPassword
             prefs[KEY_AUTO_FILL_LOGIN] = config.autoFillLogin
+            prefs[KEY_START_STAGE] = config.startStage.coerceIn(1, 2)
             prefs[KEY_STEPS_JSON] = config.stepsJson
         }
     }

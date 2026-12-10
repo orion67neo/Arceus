@@ -47,74 +47,95 @@ object ScreenOcrHelper {
     fun isSupported(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || MediaProjectionCapture.isReady()
 
+    suspend fun captureBitmapForVision(service: AccessibilityService): Bitmap? {
+        return shotMutex.withLock {
+            captureBitmapLocked(service)
+        }
+    }
+
     suspend fun scanScreenLines(service: AccessibilityService): List<OcrLineBox> {
         return shotMutex.withLock {
-            var bitmap: Bitmap? = null
-
-            // 1. Ưu tiên MediaProjection nếu đã bật (tự xoay lại VirtualDisplay nếu màn hình đổi dọc/ngang)
-            if (MediaProjectionCapture.isReady()) {
-                val resized = MediaProjectionCapture.ensureOrientationMatches(service)
-                if (resized) {
-                    delay(350L)
-                }
-                bitmap = MediaProjectionCapture.captureBitmap()
-                if (bitmap == null) {
-                    delay(350L)
-                    bitmap = MediaProjectionCapture.captureBitmap()
-                }
-            }
-
-            // 2. Nếu chưa có bitmap và đang ở Android 11+ (API 30+), dùng AccessibilityService.takeScreenshot
-            if (bitmap == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                for (attempt in 1..4) {
-                    val wait = MIN_SHOT_INTERVAL_MS - (System.currentTimeMillis() - lastShotAtMs)
-                    if (wait > 0) delay(wait)
-                    lastShotAtMs = System.currentTimeMillis()
-
-                    val shot = captureScreenshot(service)
-                    if (shot.bitmap != null) {
-                        bitmap = shot.bitmap
-                        lastLoggedError = Int.MIN_VALUE
-                        break
-                    }
-                    if (shot.errorCode == 3) {
-                        continue
-                    }
-                    logShotErrorOnce(shot.errorCode)
-                    break
-                }
-            } else if (bitmap == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                logShotErrorOnce(-2)
-            }
-
-            val bmp = bitmap ?: return@withLock emptyList()
+            val bmp = captureBitmapLocked(service) ?: return@withLock emptyList()
             try {
-                val visionText = recognizeText(bmp) ?: return@withLock emptyList()
-                val overlayRect = FloatingLogOverlayManager.currentOverlayRectOnScreen()
-                val results = mutableListOf<OcrLineBox>()
-                for (block in visionText.textBlocks) {
-                    for (line in block.lines) {
-                        val box = line.boundingBox ?: continue
-                        if (overlayRect != null && Rect.intersects(overlayRect, box)) {
-                            continue
-                        }
-                        val raw = line.text.trim()
-                        if (raw.isNotEmpty()) {
-                            results.add(
-                                OcrLineBox(
-                                    text = raw,
-                                    normalized = normalizeText(raw),
-                                    bounds = Rect(box)
-                                )
-                            )
-                        }
-                    }
-                }
-                results
+                recognizeLinesFromBitmap(bmp)
             } finally {
                 if (!bmp.isRecycled) bmp.recycle()
             }
         }
+    }
+
+    suspend fun scanScreenBitmapAndLines(service: AccessibilityService): Pair<Bitmap?, List<OcrLineBox>> {
+        return shotMutex.withLock {
+            val bmp = captureBitmapLocked(service) ?: return@withLock (null to emptyList())
+            val lines = recognizeLinesFromBitmap(bmp)
+            bmp to lines
+        }
+    }
+
+    private suspend fun recognizeLinesFromBitmap(bmp: Bitmap): List<OcrLineBox> {
+        val visionText = recognizeText(bmp) ?: return emptyList()
+        val overlayRect = FloatingLogOverlayManager.currentOverlayRectOnScreen()
+        val results = mutableListOf<OcrLineBox>()
+        for (block in visionText.textBlocks) {
+            for (line in block.lines) {
+                val box = line.boundingBox ?: continue
+                if (overlayRect != null && Rect.intersects(overlayRect, box)) {
+                    continue
+                }
+                val raw = line.text.trim()
+                if (raw.isNotEmpty()) {
+                    results.add(
+                        OcrLineBox(
+                            text = raw,
+                            normalized = normalizeText(raw),
+                            bounds = Rect(box)
+                        )
+                    )
+                }
+            }
+        }
+        return results
+    }
+
+    private suspend fun captureBitmapLocked(service: AccessibilityService): Bitmap? {
+        var bitmap: Bitmap? = null
+
+        // 1. Ưu tiên MediaProjection nếu đã bật (tự xoay lại VirtualDisplay nếu màn hình đổi dọc/ngang)
+        if (MediaProjectionCapture.isReady()) {
+            val resized = MediaProjectionCapture.ensureOrientationMatches(service)
+            if (resized) {
+                delay(350L)
+            }
+            bitmap = MediaProjectionCapture.captureBitmap()
+            if (bitmap == null) {
+                delay(350L)
+                bitmap = MediaProjectionCapture.captureBitmap()
+            }
+        }
+
+        // 2. Nếu chưa có bitmap và đang ở Android 11+ (API 30+), dùng AccessibilityService.takeScreenshot
+        if (bitmap == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            for (attempt in 1..4) {
+                val wait = MIN_SHOT_INTERVAL_MS - (System.currentTimeMillis() - lastShotAtMs)
+                if (wait > 0) delay(wait)
+                lastShotAtMs = System.currentTimeMillis()
+
+                val shot = captureScreenshot(service)
+                if (shot.bitmap != null) {
+                    bitmap = shot.bitmap
+                    lastLoggedError = Int.MIN_VALUE
+                    break
+                }
+                if (shot.errorCode == 3) {
+                    continue
+                }
+                logShotErrorOnce(shot.errorCode)
+                break
+            }
+        } else if (bitmap == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            logShotErrorOnce(-2)
+        }
+        return bitmap
     }
 
     suspend fun findTextRectOnScreen(

@@ -37,6 +37,7 @@ data class MainUiState(
     val accountUsername: String = "",
     val accountPassword: String = "",
     val autoFillLogin: Boolean = false,
+    val startStage: Int = 1,
     val stepsJson: String = "",
     val stepsJsonError: String? = null,
     val isFetchingServerConfig: Boolean = false,
@@ -121,6 +122,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onAutoFillLoginChange(enabled: Boolean) {
         _uiState.update { it.copy(autoFillLogin = enabled) }
+    }
+
+    fun onStartStageChange(stage: Int) {
+        _uiState.update { it.copy(startStage = stage.coerceIn(1, 2)) }
     }
 
     fun onStepsJsonChange(value: String) {
@@ -267,6 +272,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             accountUsername = state.accountUsername.trim(),
             accountPassword = state.accountPassword,
             autoFillLogin = state.autoFillLogin,
+            startStage = state.startStage.coerceIn(1, 2),
             stepsJson = state.stepsJson.trim()
         )
     }
@@ -292,6 +298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 accountUsername = config.accountUsername,
                 accountPassword = config.accountPassword,
                 autoFillLogin = config.autoFillLogin,
+                startStage = config.startStage.coerceIn(1, 2),
                 stepsJson = config.stepsJson,
                 stepsJsonError = validation.exceptionOrNull()?.message
             )
