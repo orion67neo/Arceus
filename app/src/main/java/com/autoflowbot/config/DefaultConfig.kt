@@ -32,15 +32,41 @@ object DefaultConfig {
 
     val DEFAULT_STEPS_JSON: String = """
         [
-          {
-            "action": "wait",
-            "ms": 3000
-          },
-          {
-            "action": "click_text",
-            "value": "Cho phép|Allow",
-            "timeout_ms": 8000
-          }
+          { "action": "wait", "ms": 3000 },
+          { "action": "click_text", "value": "Cho phép|Allow", "timeout_ms": 8000 },
+          { "action": "wait_text", "value": "Đăng nhập|Log In|Tạo Tài khoản|Create Account", "timeout_ms": 20000 },
+          { "action": "open_url", "value": "https://www.roblox.com/vi", "target_id": "com.android.chrome" },
+          { "action": "wait", "ms": 2500 },
+          { "action": "click_text", "value": "Tiếp tục trong trình duyệt|Continue in browser", "timeout_ms": 12000 },
+          { "action": "wait", "ms": 1500 },
+          { "action": "input_text", "value": "{{username}}", "index": 0, "timeout_ms": 10000 },
+          { "action": "input_text", "value": "{{password}}", "index": 1, "timeout_ms": 10000 },
+          { "action": "click_text", "value": "Đăng nhập|Log In|Sign In", "timeout_ms": 8000 },
+          { "action": "wait", "ms": 3000 },
+          { "action": "click_text", "value": "Continue in browser|Tiếp tục trong trình duyệt", "timeout_ms": 10000 },
+          { "action": "wait", "ms": 2500 },
+          { "action": "click_text", "value": "Settings|Cài đặt", "target_id": "nav-settings", "timeout_ms": 10000 },
+          { "action": "wait", "ms": 1000 },
+          { "action": "click_text", "value": "Quick Sign In|Quick Sign-in|Đăng nhập nhanh", "timeout_ms": 8000 },
+          { "action": "wait", "ms": 1500 },
+          { "action": "home" },
+          { "action": "wait", "ms": 1000 },
+          { "action": "launch_app", "value": "com.roblox.client" },
+          { "action": "wait", "ms": 2500 },
+          { "action": "click_text", "value": "Đăng nhập|Log In|Sign In", "timeout_ms": 10000 },
+          { "action": "wait", "ms": 1500 },
+          { "action": "click_text", "value": "Đăng nhập nhanh|Quick Sign-in|Quick Sign In", "timeout_ms": 10000 },
+          { "action": "wait", "ms": 1500 },
+          { "action": "read_quick_code", "timeout_ms": 10000 },
+          { "action": "launch_app", "value": "com.android.chrome" },
+          { "action": "wait", "ms": 1500 },
+          { "action": "input_text", "value": "{{quick_code}}", "index": 0, "timeout_ms": 10000 },
+          { "action": "wait", "ms": 800 },
+          { "action": "click_text", "value": "Continue|Tiếp tục", "timeout_ms": 8000 },
+          { "action": "wait", "ms": 1500 },
+          { "action": "click_text", "value": "Confirm|Xác nhận", "timeout_ms": 8000 },
+          { "action": "wait", "ms": 1500 },
+          { "action": "click_text", "value": "OK|Đồng ý", "timeout_ms": 8000 }
         ]
     """.trimIndent()
 }

@@ -178,7 +178,17 @@ fun AutoFlowBotScreen(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Bảng kiểm tra quyền
+            // 1. Thanh điều khiển & Nhật ký (Live Log)
+            ControlAndLogCard(
+                runtimeState = runtimeState,
+                logs = logs,
+                onSaveConfig = { viewModel.saveConfig(showToast = true) },
+                onStartBot = viewModel::startBot,
+                onEmergencyStop = viewModel::emergencyStop,
+                onClearLogs = viewModel::clearLogs
+            )
+
+            // 2. Bảng kiểm tra quyền
             PermissionChecklistCard(
                 permissions = uiState.permissions,
                 serviceConnected = runtimeState.serviceConnected,
@@ -188,7 +198,7 @@ fun AutoFlowBotScreen(
                 onOpenAppDetails = { PermissionUtils.openAppDetailsSettings(context) }
             )
 
-            // 2. Khu vực Link & Đồng bộ Server
+            // 3. Khu vực Link & Đồng bộ Server
             LinkAndSyncCard(
                 downloadUrl = uiState.downloadUrl,
                 remoteConfigUrl = uiState.remoteConfigUrl,
@@ -209,7 +219,7 @@ fun AutoFlowBotScreen(
                 onAutoSyncOnRunChange = viewModel::onAutoSyncOnRunChange
             )
 
-            // 3. Khu vực Nhập tài khoản & mật khẩu
+            // 4. Khu vực Nhập tài khoản & mật khẩu
             AccountCredentialsCard(
                 username = uiState.accountUsername,
                 password = uiState.accountPassword,
@@ -219,7 +229,7 @@ fun AutoFlowBotScreen(
                 onAutoFillLoginChange = viewModel::onAutoFillLoginChange
             )
 
-            // 4. Khu vực Tùy chỉnh nhanh
+            // 5. Khu vực Tùy chỉnh nhanh
             QuickSettingsCard(
                 targetPackage = uiState.targetPackage,
                 stepDelaySecondsText = uiState.stepDelaySecondsText,
@@ -239,16 +249,6 @@ fun AutoFlowBotScreen(
                 onFormatStepsJson = viewModel::formatStepsJson
             )
 
-            // 5. Thanh điều khiển & Nhật ký (Live Log)
-            ControlAndLogCard(
-                runtimeState = runtimeState,
-                logs = logs,
-                onSaveConfig = { viewModel.saveConfig(showToast = true) },
-                onStartBot = viewModel::startBot,
-                onEmergencyStop = viewModel::emergencyStop,
-                onClearLogs = viewModel::clearLogs
-            )
-
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
@@ -263,7 +263,7 @@ private fun PermissionChecklistCard(
     onOpenBatteryOptimization: () -> Unit,
     onOpenAppDetails: () -> Unit
 ) {
-    SectionCard(title = "1. Kiểm tra quyền hệ thống") {
+    SectionCard(title = "2. Kiểm tra quyền hệ thống") {
         PermissionRow(
             title = "Quyền Trợ năng (Accessibility Service)",
             subtitle = if (permissions.accessibilityEnabled) {
@@ -395,7 +395,7 @@ private fun LinkAndSyncCard(
     onFetchServerConfig: () -> Unit,
     onAutoSyncOnRunChange: (Boolean) -> Unit
 ) {
-    SectionCard(title = "2. Link tải ứng dụng & Đồng bộ Server") {
+    SectionCard(title = "3. Link tải ứng dụng & Đồng bộ Server") {
         OutlinedTextField(
             value = downloadUrl,
             onValueChange = onDownloadUrlChange,
@@ -478,7 +478,7 @@ private fun AccountCredentialsCard(
 ) {
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
 
-    SectionCard(title = "3. Nhập tài khoản & mật khẩu") {
+    SectionCard(title = "4. Nhập tài khoản & mật khẩu") {
         OutlinedTextField(
             value = username,
             onValueChange = onUsernameChange,
@@ -554,7 +554,7 @@ private fun QuickSettingsCard(
 ) {
     var jsonExpanded by rememberSaveable { mutableStateOf(false) }
 
-    SectionCard(title = "4. Tùy chỉnh nhanh & Kịch bản") {
+    SectionCard(title = "5. Tùy chỉnh nhanh & Kịch bản") {
         OutlinedTextField(
             value = targetPackage,
             onValueChange = onTargetPackageChange,
@@ -698,7 +698,7 @@ private fun ControlAndLogCard(
         }
     }
 
-    SectionCard(title = "5. Điều khiển & Nhật ký hoạt động") {
+    SectionCard(title = "1. Điều khiển & Nhật ký hoạt động") {
         // Thanh trạng thái chạy hiện tại
         Surface(
             color = when (runtimeState.status) {

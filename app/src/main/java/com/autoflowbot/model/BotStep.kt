@@ -41,9 +41,17 @@ sealed interface BotStep {
     data class ClickText(
         val value: String,
         val timeoutMs: Long = DEFAULT_ACTION_TIMEOUT_MS,
-        val index: Int = 0
+        val index: Int = 0,
+        val targetId: String? = null
     ) : BotStep {
         override val actionName: String = "click_text"
+    }
+
+    data class WaitText(
+        val value: String,
+        val timeoutMs: Long = DEFAULT_ACTION_TIMEOUT_MS
+    ) : BotStep {
+        override val actionName: String = "wait_text"
     }
 
     data class ClickId(
@@ -90,6 +98,19 @@ sealed interface BotStep {
 
     data class LaunchApp(val packageName: String) : BotStep {
         override val actionName: String = "launch_app"
+    }
+
+    data class OpenUrl(
+        val url: String,
+        val packageName: String? = null
+    ) : BotStep {
+        override val actionName: String = "open_url"
+    }
+
+    data class ReadQuickCode(
+        val timeoutMs: Long = DEFAULT_ACTION_TIMEOUT_MS
+    ) : BotStep {
+        override val actionName: String = "read_quick_code"
     }
 
     companion object {
@@ -147,7 +168,15 @@ object BotSchemaParser {
                 require(value.isNotEmpty()) { "Bước #$stepNumber (click_text): thiếu 'value'" }
                 val timeout = (dto.timeoutMs ?: BotStep.DEFAULT_ACTION_TIMEOUT_MS).coerceAtLeast(300L)
                 val index = (dto.index ?: 0).coerceAtLeast(0)
-                BotStep.ClickText(value = value, timeoutMs = timeout, index = index)
+                val targetId = dto.targetId?.trim()?.takeIf { it.isNotEmpty() }
+                BotStep.ClickText(value = value, timeoutMs = timeout, index = index, targetId = targetId)
+            }
+
+            "wait_text" -> {
+                val value = dto.value?.trim().orEmpty()
+                require(value.isNotEmpty()) { "Bước #$stepNumber (wait_text): thiếu 'value'" }
+                val timeout = (dto.timeoutMs ?: BotStep.DEFAULT_ACTION_TIMEOUT_MS).coerceAtLeast(300L)
+                BotStep.WaitText(value = value, timeoutMs = timeout)
             }
 
             "click_id" -> {
@@ -192,8 +221,20 @@ object BotSchemaParser {
                 BotStep.LaunchApp(pkg)
             }
 
+            "open_url" -> {
+                val url = dto.value?.trim().orEmpty()
+                require(url.isNotEmpty()) { "Bước #$stepNumber (open_url): thiếu 'value' (URL)" }
+                val pkg = dto.targetId?.trim()?.takeIf { it.isNotEmpty() }
+                BotStep.OpenUrl(url = url, packageName = pkg)
+            }
+
+            "read_quick_code" -> {
+                val timeout = (dto.timeoutMs ?: BotStep.DEFAULT_ACTION_TIMEOUT_MS).coerceAtLeast(300L)
+                BotStep.ReadQuickCode(timeoutMs = timeout)
+            }
+
             else -> throw IllegalArgumentException(
-                "Bước #$stepNumber: action '${dto.action}' không hợp lệ. Hỗ trợ: wait, click_text, click_id, input_text, swipe, click_coord, back, home, launch_app"
+                "Bước #$stepNumber: action '${dto.action}' không hợp lệ. Hỗ trợ: wait, wait_text, click_text, click_id, input_text, swipe, click_coord, back, home, launch_app, open_url, read_quick_code"
             )
         }
     }

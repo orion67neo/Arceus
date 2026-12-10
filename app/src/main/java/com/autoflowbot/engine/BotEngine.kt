@@ -2,6 +2,8 @@ package com.autoflowbot.engine
 
 import android.accessibilityservice.AccessibilityService
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -33,6 +35,15 @@ object BotEngine {
 
     @Volatile
     private var currentJob: Job? = null
+
+    @Volatile
+    private var pauseRequested = false
+
+    @Volatile
+    private var isPaused = false
+
+    @Volatile
+    private var savedQuickCode: String = ""
 
     private val installerPackageMarkers = listOf(
         "packageinstaller",
@@ -72,12 +83,17 @@ object BotEngine {
         }
 
         val appContext = context.applicationContext
+        pauseRequested = false
+        isPaused = false
+        savedQuickCode = ""
         currentJob = engineScope.launch {
             try {
                 runPipeline(appContext, serviceProvider, configOverride)
             } catch (_: CancellationException) {
                 BotRepository.updateRuntimeState(
                     isRunning = false,
+                    isPaused = false,
+                    pauseRequested = false,
                     status = BotStatus.STOPPED,
                     currentStepDescription = "Đã dừng khẩn cấp"
                 )
@@ -86,17 +102,47 @@ object BotEngine {
                 val msg = t.message ?: t.javaClass.simpleName
                 BotRepository.updateRuntimeState(
                     isRunning = false,
+                    isPaused = false,
+                    pauseRequested = false,
                     status = BotStatus.ERROR,
                     currentStepDescription = "Lỗi: $msg"
                 )
                 BotRepository.logError("Lỗi thực thi: $msg")
             } finally {
+                pauseRequested = false
+                isPaused = false
                 currentJob = null
             }
         }
     }
 
+    fun togglePause() {
+        val job = currentJob
+        if (job == null || !job.isActive) return
+
+        if (isPaused) {
+            isPaused = false
+            pauseRequested = false
+            BotRepository.updateRuntimeState(
+                isPaused = false,
+                pauseRequested = false,
+                status = BotStatus.RUNNING_STEPS
+            )
+            BotRepository.logInfo("Tiếp tục chạy bước tiếp theo.")
+        } else {
+            pauseRequested = !pauseRequested
+            BotRepository.updateRuntimeState(pauseRequested = pauseRequested)
+            if (pauseRequested) {
+                BotRepository.logWarn("Đã yêu cầu tạm dừng: sẽ dừng sau khi hoàn thành bước hiện tại.")
+            } else {
+                BotRepository.logInfo("Đã hủy yêu cầu tạm dừng.")
+            }
+        }
+    }
+
     fun emergencyStop() {
+        pauseRequested = false
+        isPaused = false
         val job = currentJob
         if (job != null && job.isActive) {
             BotRepository.logWarn("Đang gửi lệnh dừng khẩn cấp...")
@@ -104,9 +150,26 @@ object BotEngine {
         } else {
             BotRepository.updateRuntimeState(
                 isRunning = false,
+                isPaused = false,
+                pauseRequested = false,
                 status = BotStatus.IDLE,
                 currentStepDescription = "Đã sẵn sàng"
             )
+        }
+    }
+
+    private suspend fun waitIfPausedBeforeNextStep(nextStepLabel: String) {
+        if (!pauseRequested) return
+        isPaused = true
+        BotRepository.updateRuntimeState(
+            isPaused = true,
+            pauseRequested = false,
+            status = BotStatus.PAUSED,
+            currentStepDescription = "Đang tạm dừng (chờ trước: $nextStepLabel)"
+        )
+        BotRepository.logWarn("Đã tạm dừng trước khi vào: $nextStepLabel")
+        while (coroutineContext.isActive && isPaused) {
+            delay(250L)
         }
     }
 
@@ -591,6 +654,9 @@ object BotEngine {
             coroutineContext.ensureActive()
             val stepNum = idx + 1
             val desc = describeStep(step)
+            waitIfPausedBeforeNextStep("Bước $stepNum/$total: $desc")
+            coroutineContext.ensureActive()
+
             BotRepository.updateRuntimeState(
                 status = BotStatus.RUNNING_STEPS,
                 currentStepIndex = stepNum,
@@ -728,11 +794,29 @@ object BotEngine {
                         roots = roots,
                         pattern = step.value,
                         index = step.index
-                    )
+                    ) ?: step.targetId?.let { id ->
+                        AccessibilityNodeExt.findNodeByViewId(roots = roots, viewId = id)
+                    }
                     if (node != null && AccessibilityNodeExt.performNodeClick(service, node)) {
                         return true
                     }
                     delay(300L)
+                }
+                false
+            }
+
+            is BotStep.WaitText -> {
+                val deadline = System.currentTimeMillis() + step.timeoutMs
+                while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+                    val roots = AccessibilityNodeExt.collectSearchRoots(service)
+                    val node = AccessibilityNodeExt.findNodeByTextOptions(
+                        roots = roots,
+                        pattern = step.value
+                    )
+                    if (node != null) {
+                        return true
+                    }
+                    delay(350L)
                 }
                 false
             }
@@ -758,6 +842,7 @@ object BotEngine {
                 val resolvedText = step.value
                     .replace("{{username}}", config.accountUsername)
                     .replace("{{password}}", config.accountPassword)
+                    .replace("{{quick_code}}", savedQuickCode)
                 val deadline = System.currentTimeMillis() + step.timeoutMs
                 while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
                     val roots = AccessibilityNodeExt.collectSearchRoots(service)
@@ -801,11 +886,36 @@ object BotEngine {
                 ApkInstallerHelper.launchTargetApp(service, step.packageName) ||
                     ApkInstallerHelper.launchTargetApp(context, step.packageName)
             }
+
+            is BotStep.OpenUrl -> {
+                ApkInstallerHelper.openUrlInPackage(service, step.url, step.packageName) ||
+                    ApkInstallerHelper.openUrlInPackage(context, step.url, step.packageName)
+            }
+
+            is BotStep.ReadQuickCode -> {
+                val deadline = System.currentTimeMillis() + step.timeoutMs
+                while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+                    val roots = AccessibilityNodeExt.collectSearchRoots(service)
+                    val code = AccessibilityNodeExt.findQuickSignInCode(roots)
+                    if (!code.isNullOrBlank()) {
+                        savedQuickCode = code
+                        runCatching {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("quick_code", code))
+                        }
+                        BotRepository.logSuccess("Đã lấy được mã Quick Sign-In: $code")
+                        return true
+                    }
+                    delay(350L)
+                }
+                false
+            }
         }
     }
 
     private fun describeStep(step: BotStep): String = when (step) {
         is BotStep.Wait -> "Chờ ${step.ms} ms"
+        is BotStep.WaitText -> "Đợi chữ '${step.value}'"
         is BotStep.ClickText -> "Bấm chữ '${step.value}'"
         is BotStep.ClickId -> "Bấm ID '${step.value}'"
         is BotStep.InputText -> "Nhập chữ vào ${step.targetId ?: "ô #${step.index}"}"
@@ -814,5 +924,7 @@ object BotEngine {
         is BotStep.Back -> "Bấm Back hệ thống"
         is BotStep.Home -> "Về màn hình Home"
         is BotStep.LaunchApp -> "Mở app '${step.packageName}'"
+        is BotStep.OpenUrl -> "Mở link '${step.url}'"
+        is BotStep.ReadQuickCode -> "Đọc mã Quick Sign-In (Tùy chọn 2)"
     }
 }

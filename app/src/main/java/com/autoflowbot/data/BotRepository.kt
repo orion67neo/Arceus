@@ -157,6 +157,8 @@ object BotRepository {
 
     fun updateRuntimeState(
         isRunning: Boolean? = null,
+        isPaused: Boolean? = null,
+        pauseRequested: Boolean? = null,
         status: BotStatus? = null,
         currentStepDescription: String? = null,
         currentStepIndex: Int? = null,
@@ -165,6 +167,8 @@ object BotRepository {
         _runtimeState.update { current ->
             current.copy(
                 isRunning = isRunning ?: current.isRunning,
+                isPaused = isPaused ?: current.isPaused,
+                pauseRequested = pauseRequested ?: current.pauseRequested,
                 status = status ?: current.status,
                 currentStepDescription = currentStepDescription ?: current.currentStepDescription,
                 currentStepIndex = currentStepIndex ?: current.currentStepIndex,

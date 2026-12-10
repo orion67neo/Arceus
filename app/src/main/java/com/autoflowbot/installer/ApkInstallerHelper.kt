@@ -37,6 +37,25 @@ object ApkInstallerHelper {
         context.startActivity(intent)
     }
 
+    fun openUrlInPackage(context: Context, url: String, preferredPackage: String?): Boolean {
+        val uri = Uri.parse(url.trim())
+        if (!preferredPackage.isNullOrBlank()) {
+            val targeted = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage(preferredPackage)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val started = runCatching {
+                context.startActivity(targeted)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+        return runCatching {
+            openExternalLink(context, url)
+            true
+        }.getOrDefault(false)
+    }
+
     fun isPackageInstalled(context: Context, packageName: String): Boolean {
         if (packageName.isBlank()) return false
         return runCatching {

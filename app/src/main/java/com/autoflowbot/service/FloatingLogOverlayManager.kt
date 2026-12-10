@@ -42,6 +42,7 @@ class FloatingLogOverlayManager(private val context: Context) {
     private var logScrollView: ScrollView? = null
     private var logTextView: TextView? = null
     private var collapseButton: TextView? = null
+    private var pauseButton: TextView? = null
     private var stopButton: TextView? = null
 
     private var isAdded = false
@@ -142,6 +143,25 @@ class FloatingLogOverlayManager(private val context: Context) {
             ellipsize = TextUtils.TruncateAt.END
         }
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val btnPause = TextView(context).apply {
+            text = "Tạm dừng"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FFEF6C00"))
+                cornerRadius = dp(6).toFloat()
+            }
+            setOnClickListener {
+                BotEngine.togglePause()
+            }
+        }
+        header.addView(btnPause, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(5) })
 
         val btnStop = TextView(context).apply {
             text = "Dừng"
@@ -276,6 +296,7 @@ class FloatingLogOverlayManager(private val context: Context) {
             logScrollView = scroll
             logTextView = logTv
             collapseButton = btnCollapse
+            pauseButton = btnPause
             stopButton = btnStop
             isAdded = true
             applyCollapsedUi()
@@ -293,13 +314,31 @@ class FloatingLogOverlayManager(private val context: Context) {
         val dotColor = when (runtimeState.status) {
             BotStatus.COMPLETED -> "#69F0AE"
             BotStatus.ERROR -> "#FF8A80"
-            BotStatus.STOPPED -> "#FFD54F"
+            BotStatus.STOPPED, BotStatus.PAUSED -> "#FFD54F"
             else -> "#40C4FF"
         }
         (statusDotView?.background as? GradientDrawable)?.setColor(Color.parseColor(dotColor))
 
         titleTextView?.text = "Bot • ${runtimeState.status.label}"
         stopButton?.visibility = if (runtimeState.isRunning) View.VISIBLE else View.GONE
+        pauseButton?.visibility = if (runtimeState.isRunning) View.VISIBLE else View.GONE
+        if (runtimeState.isRunning) {
+            val pauseBg = pauseButton?.background as? GradientDrawable
+            when {
+                runtimeState.isPaused -> {
+                    pauseButton?.text = "Tiếp tục"
+                    pauseBg?.setColor(Color.parseColor("#FF2E7D32"))
+                }
+                runtimeState.pauseRequested -> {
+                    pauseButton?.text = "Chờ dừng..."
+                    pauseBg?.setColor(Color.parseColor("#FFF57C00"))
+                }
+                else -> {
+                    pauseButton?.text = "Tạm dừng"
+                    pauseBg?.setColor(Color.parseColor("#FFEF6C00"))
+                }
+            }
+        }
         stepTextView?.text = runtimeState.currentStepDescription
 
         val recent = logs.takeLast(16)
@@ -342,6 +381,7 @@ class FloatingLogOverlayManager(private val context: Context) {
         logScrollView = null
         logTextView = null
         collapseButton = null
+        pauseButton = null
         stopButton = null
         isAdded = false
     }

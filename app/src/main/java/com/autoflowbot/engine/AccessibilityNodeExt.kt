@@ -165,6 +165,13 @@ object AccessibilityNodeExt {
         for (root in roots) {
             traverse(root) { node ->
                 if (!node.isVisibleToUser) return@traverse
+                val viewId = node.viewIdResourceName?.lowercase().orEmpty()
+                val isBrowserAddressBar = viewId.endsWith("url_bar") ||
+                    viewId.endsWith("search_box_text") ||
+                    viewId.endsWith("location_bar") ||
+                    viewId.contains("omnibox")
+                if (isBrowserAddressBar) return@traverse
+
                 val isEditTextClass = node.className?.toString()?.contains("EditText", ignoreCase = true) == true
                 if (node.isEditable || isEditTextClass) {
                     editableNodes.add(node)
@@ -172,6 +179,37 @@ object AccessibilityNodeExt {
             }
         }
         return editableNodes.getOrNull(index) ?: editableNodes.firstOrNull()
+    }
+
+    fun findQuickSignInCode(roots: List<AccessibilityNodeInfo>): String? {
+        val option2Node = findNodeByTextOptions(roots, "Tùy Chọn 2|Option 2", exactOnly = false, includeInvisible = true)
+        val option2Bottom = if (option2Node != null) {
+            val rect = Rect()
+            option2Node.getBoundsInScreen(rect)
+            rect.bottom
+        } else {
+            Int.MIN_VALUE
+        }
+
+        val codeRegex = Regex("^[A-Z0-9]{6}$")
+        val belowCandidates = mutableListOf<String>()
+        val anyCandidates = mutableListOf<String>()
+
+        for (root in roots) {
+            traverse(root) { node ->
+                val txt = node.text?.toString()?.trim().orEmpty()
+                if (codeRegex.matches(txt)) {
+                    val rect = Rect()
+                    node.getBoundsInScreen(rect)
+                    if (rect.top >= option2Bottom) {
+                        belowCandidates.add(txt)
+                    } else {
+                        anyCandidates.add(txt)
+                    }
+                }
+            }
+        }
+        return belowCandidates.firstOrNull() ?: anyCandidates.firstOrNull()
     }
 
     fun countEditableNodes(roots: List<AccessibilityNodeInfo>): Int {

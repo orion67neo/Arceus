@@ -7,6 +7,7 @@ enum class BotStatus(val label: String) {
     INSTALLING("Đang chờ cài đặt"),
     LAUNCHING_TARGET("Đang mở ứng dụng đích"),
     RUNNING_STEPS("Đang chạy thao tác"),
+    PAUSED("Đang tạm dừng"),
     COMPLETED("Hoàn tất"),
     STOPPED("Đã dừng"),
     ERROR("Gặp lỗi")
@@ -14,6 +15,8 @@ enum class BotStatus(val label: String) {
 
 data class BotRuntimeState(
     val isRunning: Boolean = false,
+    val isPaused: Boolean = false,
+    val pauseRequested: Boolean = false,
     val status: BotStatus = BotStatus.IDLE,
     val currentStepDescription: String = "Chưa chạy",
     val currentStepIndex: Int = 0,
