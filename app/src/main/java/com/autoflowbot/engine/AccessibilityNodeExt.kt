@@ -90,7 +90,11 @@ object AccessibilityNodeExt {
         }
 
         val combined = if (exactMatches.isNotEmpty()) exactMatches else containsMatches
-        val picked = combined.getOrNull(index) ?: combined.firstOrNull()
+        val picked = if (index < 0) {
+            combined.lastOrNull()
+        } else {
+            combined.getOrNull(index) ?: combined.firstOrNull()
+        }
         if (picked == null && !includeInvisible) {
             return findNodeByTextOptions(
                 roots = roots,
@@ -187,11 +191,25 @@ object AccessibilityNodeExt {
             }
         }
 
+        // Loại bỏ các thanh tìm kiếm ("Tìm kiếm" / "Search") khỏi danh sách ô nhập liệu
+        val nonSearchNodes = editableNodes.filterNot { node ->
+            val h = node.hintText?.toString()?.trim().orEmpty()
+            val t = node.text?.toString()?.trim().orEmpty()
+            val d = node.contentDescription?.toString()?.trim().orEmpty()
+            h.contains("tìm kiếm", ignoreCase = true) ||
+                h.contains("search", ignoreCase = true) ||
+                t.contains("tìm kiếm", ignoreCase = true) ||
+                t.contains("search", ignoreCase = true) ||
+                d.contains("tìm kiếm", ignoreCase = true) ||
+                d.contains("search", ignoreCase = true)
+        }
+        val pool = if (nonSearchNodes.isNotEmpty()) nonSearchNodes else editableNodes
+
         if (!hint.isNullOrBlank()) {
             val hintOptions = hint.split("|")
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
-            val matched = editableNodes.filter { node ->
+            val matched = pool.filter { node ->
                 val h = node.hintText?.toString().orEmpty()
                 val t = node.text?.toString().orEmpty()
                 val d = node.contentDescription?.toString().orEmpty()
@@ -202,24 +220,10 @@ object AccessibilityNodeExt {
                 }
             }
             if (matched.isNotEmpty()) {
-                return matched.getOrNull(index) ?: matched.first()
+                return matched.first()
             }
-            return null
         }
 
-        // Nếu không chỉ định hint/target_id, tự bỏ qua các thanh tìm kiếm ("Tìm kiếm" / "Search")
-        val nonSearchNodes = editableNodes.filterNot { node ->
-            val h = node.hintText?.toString()?.trim().orEmpty()
-            val t = node.text?.toString()?.trim().orEmpty()
-            val d = node.contentDescription?.toString()?.trim().orEmpty()
-            h.equals("Tìm kiếm", ignoreCase = true) ||
-                h.equals("Search", ignoreCase = true) ||
-                t.equals("Tìm kiếm", ignoreCase = true) ||
-                t.equals("Search", ignoreCase = true) ||
-                d.equals("Tìm kiếm", ignoreCase = true) ||
-                d.equals("Search", ignoreCase = true)
-        }
-        val pool = if (nonSearchNodes.isNotEmpty()) nonSearchNodes else editableNodes
         return pool.getOrNull(index) ?: pool.firstOrNull()
     }
 

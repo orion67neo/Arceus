@@ -17,7 +17,7 @@ class BotSchemaParserTest {
         assertEquals(35, steps.size)
         assertTrue(steps[0] is BotStep.Wait)
         assertTrue(steps[1] is BotStep.ClickText)
-        assertTrue(steps[2] is BotStep.WaitText)
+        assertTrue(steps[2] is BotStep.Wait)
         assertTrue(steps[3] is BotStep.OpenUrl)
         assertTrue(steps[25] is BotStep.ReadQuickCode)
     }

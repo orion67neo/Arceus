@@ -20,7 +20,9 @@ data class BotStepDto(
     val y2: Int? = null,
     @SerialName("duration_ms") val durationMs: Long? = null,
     val x: Int? = null,
-    val y: Int? = null
+    val y: Int? = null,
+    @SerialName("x_pct") val xPct: Double? = null,
+    @SerialName("y_pct") val yPct: Double? = null
 )
 
 @Serializable
@@ -43,7 +45,9 @@ sealed interface BotStep {
         val value: String,
         val timeoutMs: Long = DEFAULT_ACTION_TIMEOUT_MS,
         val index: Int = 0,
-        val targetId: String? = null
+        val targetId: String? = null,
+        val fallbackXPct: Double? = null,
+        val fallbackYPct: Double? = null
     ) : BotStep {
         override val actionName: String = "click_text"
     }
@@ -169,9 +173,16 @@ object BotSchemaParser {
                 val value = dto.value?.trim().orEmpty()
                 require(value.isNotEmpty()) { "Bước #$stepNumber (click_text): thiếu 'value'" }
                 val timeout = (dto.timeoutMs ?: BotStep.DEFAULT_ACTION_TIMEOUT_MS).coerceAtLeast(300L)
-                val index = (dto.index ?: 0).coerceAtLeast(0)
+                val index = dto.index ?: 0
                 val targetId = dto.targetId?.trim()?.takeIf { it.isNotEmpty() }
-                BotStep.ClickText(value = value, timeoutMs = timeout, index = index, targetId = targetId)
+                BotStep.ClickText(
+                    value = value,
+                    timeoutMs = timeout,
+                    index = index,
+                    targetId = targetId,
+                    fallbackXPct = dto.xPct,
+                    fallbackYPct = dto.yPct
+                )
             }
 
             "wait_text" -> {
