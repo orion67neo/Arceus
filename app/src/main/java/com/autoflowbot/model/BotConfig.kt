@@ -1,0 +1,15 @@
+package com.autoflowbot.model
+
+import com.autoflowbot.config.DefaultConfig
+
+data class BotConfig(
+    val remoteConfigUrl: String = DefaultConfig.DEFAULT_REMOTE_CONFIG_URL,
+    val downloadUrl: String = DefaultConfig.DEFAULT_DOWNLOAD_URL,
+    val targetPackage: String = DefaultConfig.DEFAULT_TARGET_PACKAGE,
+    val stepDelayMs: Long = DefaultConfig.DEFAULT_STEP_DELAY_MS,
+    val installTimeoutSec: Int = DefaultConfig.DEFAULT_INSTALL_TIMEOUT_SEC,
+    val autoSyncOnRun: Boolean = DefaultConfig.DEFAULT_AUTO_SYNC_ON_RUN,
+    val autoConfirmInstall: Boolean = DefaultConfig.DEFAULT_AUTO_CONFIRM_INSTALL,
+    val autoLaunchAndRun: Boolean = DefaultConfig.DEFAULT_AUTO_LAUNCH_AND_RUN,
+    val stepsJson: String = DefaultConfig.DEFAULT_STEPS_JSON
+)

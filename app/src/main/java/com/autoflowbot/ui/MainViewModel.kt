@@ -1,0 +1,260 @@
+package com.autoflowbot.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.autoflowbot.data.BotRepository
+import com.autoflowbot.data.RemoteConfigClient
+import com.autoflowbot.engine.BotEngine
+import com.autoflowbot.model.BotConfig
+import com.autoflowbot.model.BotLogEntry
+import com.autoflowbot.model.BotRuntimeState
+import com.autoflowbot.model.BotSchemaParser
+import com.autoflowbot.model.PermissionStatus
+import com.autoflowbot.service.BotAccessibilityService
+import com.autoflowbot.util.PermissionUtils
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+data class MainUiState(
+    val downloadUrl: String = "",
+    val remoteConfigUrl: String = "",
+    val targetPackage: String = "",
+    val stepDelaySecondsText: String = "2.5",
+    val installTimeoutSecondsText: String = "120",
+    val autoSyncOnRun: Boolean = false,
+    val autoConfirmInstall: Boolean = true,
+    val autoLaunchAndRun: Boolean = true,
+    val stepsJson: String = "",
+    val stepsJsonError: String? = null,
+    val isFetchingServerConfig: Boolean = false,
+    val permissions: PermissionStatus = PermissionStatus()
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val _uiState = MutableStateFlow(MainUiState())
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    val runtimeState: StateFlow<BotRuntimeState> = BotRepository.runtimeState
+    val logs: StateFlow<List<BotLogEntry>> = BotRepository.logs
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    init {
+        refreshPermissions()
+        viewModelScope.launch {
+            val loaded = BotRepository.ensureLoaded()
+            applyConfigToUi(loaded)
+        }
+        viewModelScope.launch {
+            BotRepository.config.collect { latest ->
+                // Chỉ đồng bộ lại khi cấu hình thay đổi từ luồng chạy nền (ví dụ autoSyncOnRun)
+                if (runtimeState.value.isRunning) {
+                    applyConfigToUi(latest)
+                }
+            }
+        }
+    }
+
+    fun refreshPermissions() {
+        val status = PermissionUtils.checkAllPermissions(getApplication())
+        _uiState.update { it.copy(permissions = status) }
+    }
+
+    fun onDownloadUrlChange(value: String) {
+        _uiState.update { it.copy(downloadUrl = value) }
+    }
+
+    fun onRemoteConfigUrlChange(value: String) {
+        _uiState.update { it.copy(remoteConfigUrl = value) }
+    }
+
+    fun onTargetPackageChange(value: String) {
+        _uiState.update { it.copy(targetPackage = value) }
+    }
+
+    fun onStepDelaySecondsChange(value: String) {
+        _uiState.update { it.copy(stepDelaySecondsText = value) }
+    }
+
+    fun onInstallTimeoutSecondsChange(value: String) {
+        _uiState.update { it.copy(installTimeoutSecondsText = value) }
+    }
+
+    fun onAutoSyncOnRunChange(enabled: Boolean) {
+        _uiState.update { it.copy(autoSyncOnRun = enabled) }
+    }
+
+    fun onAutoConfirmInstallChange(enabled: Boolean) {
+        _uiState.update { it.copy(autoConfirmInstall = enabled) }
+    }
+
+    fun onAutoLaunchAndRunChange(enabled: Boolean) {
+        _uiState.update { it.copy(autoLaunchAndRun = enabled) }
+    }
+
+    fun onStepsJsonChange(value: String) {
+        val validation = BotSchemaParser.parseStepsArray(value)
+        _uiState.update {
+            it.copy(
+                stepsJson = value,
+                stepsJsonError = validation.exceptionOrNull()?.message
+            )
+        }
+    }
+
+    fun formatStepsJson() {
+        val current = _uiState.value.stepsJson
+        val formatted = BotSchemaParser.formatStepsJson(current)
+        formatted.onSuccess { pretty ->
+            _uiState.update { it.copy(stepsJson = pretty, stepsJsonError = null) }
+            emitMessage("Đã định dạng lại JSON hợp lệ.")
+        }.onFailure { err ->
+            _uiState.update { it.copy(stepsJsonError = err.message) }
+            emitMessage("JSON không hợp lệ: ${err.message}")
+        }
+    }
+
+    fun fetchConfigFromServer() {
+        val url = _uiState.value.remoteConfigUrl.trim()
+        if (url.isBlank() || RemoteConfigClient.isPlaceholderOrEmpty(url)) {
+            emitMessage("Vui lòng nhập link Remote Config JSON hợp lệ.")
+            return
+        }
+        if (_uiState.value.isFetchingServerConfig) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isFetchingServerConfig = true) }
+            BotRepository.logInfo("Đang tải cấu hình từ server: $url")
+            val result = RemoteConfigClient.fetchRemoteConfig(url)
+            result.onSuccess { (payload, steps) ->
+                val updated = BotRepository.applyRemoteConfig(payload, url)
+                applyConfigToUi(updated)
+                BotRepository.logSuccess(
+                    "Đã tải cấu hình từ server (v${payload.configVersion}, ${steps.size} bước)."
+                )
+                emitMessage("Đã tải & điền cấu hình từ server (${steps.size} bước).")
+            }.onFailure { err ->
+                val msg = err.message ?: "Lỗi không xác định"
+                BotRepository.logError("Lỗi tải cấu hình server: $msg")
+                emitMessage("Tải cấu hình thất bại: $msg")
+            }
+            _uiState.update { it.copy(isFetchingServerConfig = false) }
+        }
+    }
+
+    fun saveConfig(showToast: Boolean = true): BotConfig? {
+        val built = buildValidatedConfig() ?: return null
+        viewModelScope.launch {
+            BotRepository.saveConfig(built)
+            BotRepository.logInfo("Đã lưu cấu hình cục bộ.")
+            if (showToast) {
+                emitMessage("Đã lưu cấu hình thành công.")
+            }
+        }
+        return built
+    }
+
+    fun startBot() {
+        refreshPermissions()
+        val permissions = _uiState.value.permissions
+        if (!permissions.accessibilityEnabled || BotAccessibilityService.instance == null) {
+            emitMessage("Chưa bật Quyền Trợ năng (Accessibility Service). Vui lòng bật trước khi chạy!")
+            BotRepository.logWarn("Từ chối chạy: chưa cấp hoặc chưa kết nối Quyền Trợ năng.")
+            return
+        }
+
+        val validatedConfig = buildValidatedConfig() ?: return
+        viewModelScope.launch {
+            BotRepository.saveConfig(validatedConfig)
+            BotEngine.start(
+                context = getApplication(),
+                serviceProvider = { BotAccessibilityService.instance },
+                configOverride = validatedConfig
+            )
+        }
+    }
+
+    fun emergencyStop() {
+        BotEngine.emergencyStop()
+        emitMessage("Đã gửi lệnh dừng khẩn cấp.")
+    }
+
+    fun clearLogs() {
+        BotRepository.clearLogs()
+    }
+
+    private fun buildValidatedConfig(): BotConfig? {
+        val state = _uiState.value
+
+        val delaySec = state.stepDelaySecondsText.trim().replace(',', '.').toDoubleOrNull()
+        if (delaySec == null || delaySec < 0.1) {
+            emitMessage("Thời gian chờ giữa các bước phải là số >= 0.1 giây.")
+            return null
+        }
+
+        val installTimeoutSec = state.installTimeoutSecondsText.trim().toIntOrNull()
+        if (installTimeoutSec == null || installTimeoutSec < 5) {
+            emitMessage("Thời gian chờ tối đa khi cài app phải >= 5 giây.")
+            return null
+        }
+
+        val stepsResult = BotSchemaParser.parseStepsArray(state.stepsJson)
+        if (stepsResult.isFailure) {
+            val errMsg = stepsResult.exceptionOrNull()?.message ?: "Cú pháp JSON không hợp lệ"
+            _uiState.update { it.copy(stepsJsonError = errMsg) }
+            emitMessage("Lỗi JSON bước thao tác: $errMsg")
+            return null
+        }
+
+        _uiState.update { it.copy(stepsJsonError = null) }
+
+        return BotConfig(
+            remoteConfigUrl = state.remoteConfigUrl.trim(),
+            downloadUrl = state.downloadUrl.trim(),
+            targetPackage = state.targetPackage.trim(),
+            stepDelayMs = (delaySec * 1000.0).toLong().coerceAtLeast(100L),
+            installTimeoutSec = installTimeoutSec,
+            autoSyncOnRun = state.autoSyncOnRun,
+            autoConfirmInstall = state.autoConfirmInstall,
+            autoLaunchAndRun = state.autoLaunchAndRun,
+            stepsJson = state.stepsJson.trim()
+        )
+    }
+
+    private fun applyConfigToUi(config: BotConfig) {
+        val secondsStr = if (config.stepDelayMs % 1000L == 0L) {
+            (config.stepDelayMs / 1000L).toString()
+        } else {
+            String.format(Locale.US, "%.1f", config.stepDelayMs / 1000.0)
+        }
+        val validation = BotSchemaParser.parseStepsArray(config.stepsJson)
+        _uiState.update {
+            it.copy(
+                downloadUrl = config.downloadUrl,
+                remoteConfigUrl = config.remoteConfigUrl,
+                targetPackage = config.targetPackage,
+                stepDelaySecondsText = secondsStr,
+                installTimeoutSecondsText = config.installTimeoutSec.toString(),
+                autoSyncOnRun = config.autoSyncOnRun,
+                autoConfirmInstall = config.autoConfirmInstall,
+                autoLaunchAndRun = config.autoLaunchAndRun,
+                stepsJson = config.stepsJson,
+                stepsJsonError = validation.exceptionOrNull()?.message
+            )
+        }
+    }
+
+    private fun emitMessage(msg: String) {
+        _messages.tryEmit(msg)
+    }
+}

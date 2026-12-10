@@ -1,0 +1,225 @@
+package com.autoflowbot.engine
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
+object AccessibilityNodeExt {
+
+    fun collectSearchRoots(service: AccessibilityService): List<AccessibilityNodeInfo> {
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        val seenWindowIds = HashSet<Int>()
+
+        service.rootInActiveWindow?.let { active ->
+            roots.add(active)
+            seenWindowIds.add(active.windowId)
+        }
+
+        runCatching {
+            service.windows?.forEach { window ->
+                val root = window.root
+                if (root != null && seenWindowIds.add(root.windowId)) {
+                    roots.add(root)
+                }
+            }
+        }
+        return roots
+    }
+
+    fun getActivePackageName(service: AccessibilityService): String {
+        return service.rootInActiveWindow?.packageName?.toString().orEmpty()
+    }
+
+    fun findNodeByTextOptions(
+        roots: List<AccessibilityNodeInfo>,
+        pattern: String,
+        index: Int = 0,
+        exactOnly: Boolean = false
+    ): AccessibilityNodeInfo? {
+        val options = pattern.split("|")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (options.isEmpty()) return null
+
+        val exactMatches = mutableListOf<AccessibilityNodeInfo>()
+        val containsMatches = mutableListOf<AccessibilityNodeInfo>()
+
+        for (root in roots) {
+            traverse(root) { node ->
+                if (!node.isVisibleToUser) return@traverse
+                val text = node.text?.toString()?.trim().orEmpty()
+                val desc = node.contentDescription?.toString()?.trim().orEmpty()
+
+                val isExact = options.any { opt ->
+                    text.equals(opt, ignoreCase = true) || desc.equals(opt, ignoreCase = true)
+                }
+                if (isExact) {
+                    exactMatches.add(node)
+                } else if (!exactOnly) {
+                    val isContains = options.any { opt ->
+                        text.contains(opt, ignoreCase = true) || desc.contains(opt, ignoreCase = true)
+                    }
+                    if (isContains) {
+                        containsMatches.add(node)
+                    }
+                }
+            }
+        }
+
+        val combined = if (exactMatches.isNotEmpty()) exactMatches else containsMatches
+        return combined.getOrNull(index) ?: combined.firstOrNull()
+    }
+
+    fun findNodeByViewId(
+        roots: List<AccessibilityNodeInfo>,
+        viewId: String,
+        index: Int = 0
+    ): AccessibilityNodeInfo? {
+        val matches = mutableListOf<AccessibilityNodeInfo>()
+        for (root in roots) {
+            val found = runCatching { root.findAccessibilityNodeInfosByViewId(viewId) }.getOrNull().orEmpty()
+            if (found.isNotEmpty()) {
+                matches.addAll(found.filter { it.isVisibleToUser })
+                if (matches.isEmpty()) matches.addAll(found)
+            } else {
+                traverse(root) { node ->
+                    if (node.viewIdResourceName == viewId) {
+                        matches.add(node)
+                    }
+                }
+            }
+        }
+        return matches.getOrNull(index) ?: matches.firstOrNull()
+    }
+
+    fun findEditableNode(
+        roots: List<AccessibilityNodeInfo>,
+        targetId: String?,
+        index: Int = 0
+    ): AccessibilityNodeInfo? {
+        if (!targetId.isNullOrBlank()) {
+            val byId = findNodeByViewId(roots, targetId, index)
+            if (byId != null) {
+                if (byId.isEditable) return byId
+                var editableDescendant: AccessibilityNodeInfo? = null
+                traverse(byId) { child ->
+                    if (editableDescendant == null && child.isEditable) {
+                        editableDescendant = child
+                    }
+                }
+                return editableDescendant ?: byId
+            }
+            return null
+        }
+
+        val editableNodes = mutableListOf<AccessibilityNodeInfo>()
+        for (root in roots) {
+            traverse(root) { node ->
+                if (!node.isVisibleToUser) return@traverse
+                val isEditTextClass = node.className?.toString()?.contains("EditText", ignoreCase = true) == true
+                if (node.isEditable || isEditTextClass) {
+                    editableNodes.add(node)
+                }
+            }
+        }
+        return editableNodes.getOrNull(index) ?: editableNodes.firstOrNull()
+    }
+
+    suspend fun performNodeClick(
+        service: AccessibilityService,
+        node: AccessibilityNodeInfo
+    ): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (current != null && depth <= 5) {
+            if (current.isClickable && current.isEnabled) {
+                if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true
+                }
+            }
+            current = current.parent
+            depth++
+        }
+
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        if (!rect.isEmpty && rect.centerX() >= 0 && rect.centerY() >= 0) {
+            return dispatchTap(service, rect.centerX(), rect.centerY())
+        }
+        return false
+    }
+
+    fun performInputText(node: AccessibilityNodeInfo, text: String): Boolean {
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    suspend fun dispatchTap(service: AccessibilityService, x: Int, y: Int): Boolean {
+        val path = Path().apply {
+            moveTo(x.toFloat(), y.toFloat())
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 70L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGestureSuspend(service, gesture)
+    }
+
+    suspend fun dispatchSwipe(
+        service: AccessibilityService,
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long
+    ): Boolean {
+        val path = Path().apply {
+            moveTo(x1.toFloat(), y1.toFloat())
+            lineTo(x2.toFloat(), y2.toFloat())
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceAtLeast(50L))
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGestureSuspend(service, gesture)
+    }
+
+    private suspend fun dispatchGestureSuspend(
+        service: AccessibilityService,
+        gesture: GestureDescription
+    ): Boolean = suspendCancellableCoroutine { cont ->
+        val dispatched = service.dispatchGesture(
+            gesture,
+            object : AccessibilityService.GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    if (cont.isActive) cont.resume(true)
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    if (cont.isActive) cont.resume(false)
+                }
+            },
+            null
+        )
+        if (!dispatched && cont.isActive) {
+            cont.resume(false)
+        }
+    }
+
+    private fun traverse(
+        node: AccessibilityNodeInfo,
+        visitor: (AccessibilityNodeInfo) -> Unit
+    ) {
+        visitor(node)
+        val count = node.childCount
+        for (i in 0 until count) {
+            val child = node.getChild(i) ?: continue
+            traverse(child, visitor)
+        }
+    }
+}

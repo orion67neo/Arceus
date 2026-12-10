@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AutoFlowBot</string>
+    <string name="accessibility_service_label">AutoFlowBot - Tự động hóa</string>
+    <string name="accessibility_service_description">Cho phép AutoFlowBot tự động xác nhận cài đặt APK, mở ứng dụng đích và thực thi tuần tự các thao tác UI đã cấu hình.</string>
+</resources>

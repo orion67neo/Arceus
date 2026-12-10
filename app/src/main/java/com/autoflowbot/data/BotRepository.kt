@@ -1,0 +1,185 @@
+package com.autoflowbot.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.autoflowbot.config.DefaultConfig
+import com.autoflowbot.model.BotConfig
+import com.autoflowbot.model.BotLogEntry
+import com.autoflowbot.model.BotRuntimeState
+import com.autoflowbot.model.BotSchemaParser
+import com.autoflowbot.model.BotStatus
+import com.autoflowbot.model.LogLevel
+import com.autoflowbot.model.RemoteConfigPayload
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicLong
+
+private val Context.botDataStore: DataStore<Preferences> by preferencesDataStore(name = "autoflow_bot_prefs")
+
+object BotRepository {
+    private const val MAX_LOGS = 300
+
+    private val KEY_INITIALIZED = booleanPreferencesKey("initialized")
+    private val KEY_REMOTE_CONFIG_URL = stringPreferencesKey("remote_config_url")
+    private val KEY_DOWNLOAD_URL = stringPreferencesKey("download_url")
+    private val KEY_TARGET_PACKAGE = stringPreferencesKey("target_package")
+    private val KEY_STEP_DELAY_MS = longPreferencesKey("step_delay_ms")
+    private val KEY_INSTALL_TIMEOUT_SEC = intPreferencesKey("install_timeout_sec")
+    private val KEY_AUTO_SYNC_ON_RUN = booleanPreferencesKey("auto_sync_on_run")
+    private val KEY_AUTO_CONFIRM_INSTALL = booleanPreferencesKey("auto_confirm_install")
+    private val KEY_AUTO_LAUNCH_AND_RUN = booleanPreferencesKey("auto_launch_and_run")
+    private val KEY_STEPS_JSON = stringPreferencesKey("steps_json")
+
+    private lateinit var appContext: Context
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val logIdCounter = AtomicLong(1L)
+    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+
+    private val _config = MutableStateFlow(BotConfig())
+    val config: StateFlow<BotConfig> = _config.asStateFlow()
+
+    private val _runtimeState = MutableStateFlow(BotRuntimeState())
+    val runtimeState: StateFlow<BotRuntimeState> = _runtimeState.asStateFlow()
+
+    private val _logs = MutableStateFlow<List<BotLogEntry>>(emptyList())
+    val logs: StateFlow<List<BotLogEntry>> = _logs.asStateFlow()
+
+    @Volatile
+    private var loaded = false
+
+    fun init(context: Context) {
+        if (!::appContext.isInitialized) {
+            appContext = context.applicationContext
+            scope.launch {
+                ensureLoaded()
+            }
+        }
+    }
+
+    suspend fun ensureLoaded(): BotConfig {
+        if (loaded) return _config.value
+        val prefs = appContext.botDataStore.data.first()
+        val isInit = prefs[KEY_INITIALIZED] ?: false
+        val resolved = if (!isInit) {
+            val defaults = BotConfig()
+            persistConfig(defaults)
+            defaults
+        } else {
+            BotConfig(
+                remoteConfigUrl = prefs[KEY_REMOTE_CONFIG_URL] ?: DefaultConfig.DEFAULT_REMOTE_CONFIG_URL,
+                downloadUrl = prefs[KEY_DOWNLOAD_URL] ?: DefaultConfig.DEFAULT_DOWNLOAD_URL,
+                targetPackage = prefs[KEY_TARGET_PACKAGE] ?: DefaultConfig.DEFAULT_TARGET_PACKAGE,
+                stepDelayMs = prefs[KEY_STEP_DELAY_MS] ?: DefaultConfig.DEFAULT_STEP_DELAY_MS,
+                installTimeoutSec = prefs[KEY_INSTALL_TIMEOUT_SEC] ?: DefaultConfig.DEFAULT_INSTALL_TIMEOUT_SEC,
+                autoSyncOnRun = prefs[KEY_AUTO_SYNC_ON_RUN] ?: DefaultConfig.DEFAULT_AUTO_SYNC_ON_RUN,
+                autoConfirmInstall = prefs[KEY_AUTO_CONFIRM_INSTALL] ?: DefaultConfig.DEFAULT_AUTO_CONFIRM_INSTALL,
+                autoLaunchAndRun = prefs[KEY_AUTO_LAUNCH_AND_RUN] ?: DefaultConfig.DEFAULT_AUTO_LAUNCH_AND_RUN,
+                stepsJson = prefs[KEY_STEPS_JSON] ?: DefaultConfig.DEFAULT_STEPS_JSON
+            )
+        }
+        _config.value = resolved
+        loaded = true
+        return resolved
+    }
+
+    suspend fun saveConfig(newConfig: BotConfig) {
+        persistConfig(newConfig)
+        _config.value = newConfig
+        loaded = true
+    }
+
+    suspend fun applyRemoteConfig(payload: RemoteConfigPayload, remoteUrl: String? = null): BotConfig {
+        val current = ensureLoaded()
+        val encodedSteps = BotSchemaParser.encodeSteps(payload.steps)
+        val updated = current.copy(
+            remoteConfigUrl = remoteUrl ?: current.remoteConfigUrl,
+            downloadUrl = payload.downloadUrl.ifBlank { current.downloadUrl },
+            targetPackage = payload.targetPackage.ifBlank { current.targetPackage },
+            stepDelayMs = payload.defaultDelayMs.coerceAtLeast(100L),
+            stepsJson = encodedSteps
+        )
+        saveConfig(updated)
+        return updated
+    }
+
+    suspend fun resetToDefaults(): BotConfig {
+        val defaults = BotConfig()
+        saveConfig(defaults)
+        return defaults
+    }
+
+    private suspend fun persistConfig(config: BotConfig) {
+        appContext.botDataStore.edit { prefs ->
+            prefs[KEY_INITIALIZED] = true
+            prefs[KEY_REMOTE_CONFIG_URL] = config.remoteConfigUrl
+            prefs[KEY_DOWNLOAD_URL] = config.downloadUrl
+            prefs[KEY_TARGET_PACKAGE] = config.targetPackage
+            prefs[KEY_STEP_DELAY_MS] = config.stepDelayMs
+            prefs[KEY_INSTALL_TIMEOUT_SEC] = config.installTimeoutSec
+            prefs[KEY_AUTO_SYNC_ON_RUN] = config.autoSyncOnRun
+            prefs[KEY_AUTO_CONFIRM_INSTALL] = config.autoConfirmInstall
+            prefs[KEY_AUTO_LAUNCH_AND_RUN] = config.autoLaunchAndRun
+            prefs[KEY_STEPS_JSON] = config.stepsJson
+        }
+    }
+
+    fun setServiceConnected(connected: Boolean) {
+        _runtimeState.update { it.copy(serviceConnected = connected) }
+    }
+
+    fun updateRuntimeState(
+        isRunning: Boolean? = null,
+        status: BotStatus? = null,
+        currentStepDescription: String? = null,
+        currentStepIndex: Int? = null,
+        totalSteps: Int? = null
+    ) {
+        _runtimeState.update { current ->
+            current.copy(
+                isRunning = isRunning ?: current.isRunning,
+                status = status ?: current.status,
+                currentStepDescription = currentStepDescription ?: current.currentStepDescription,
+                currentStepIndex = currentStepIndex ?: current.currentStepIndex,
+                totalSteps = totalSteps ?: current.totalSteps
+            )
+        }
+    }
+
+    fun logInfo(message: String) = appendLog(LogLevel.INFO, message)
+    fun logSuccess(message: String) = appendLog(LogLevel.SUCCESS, message)
+    fun logWarn(message: String) = appendLog(LogLevel.WARN, message)
+    fun logError(message: String) = appendLog(LogLevel.ERROR, message)
+
+    fun appendLog(level: LogLevel, message: String) {
+        val entry = BotLogEntry(
+            id = logIdCounter.getAndIncrement(),
+            timestamp = LocalTime.now().format(timeFormatter),
+            level = level,
+            message = message
+        )
+        _logs.update { current ->
+            val next = current + entry
+            if (next.size > MAX_LOGS) next.drop(next.size - MAX_LOGS) else next
+        }
+    }
+
+    fun clearLogs() {
+        _logs.value = emptyList()
+    }
+}
