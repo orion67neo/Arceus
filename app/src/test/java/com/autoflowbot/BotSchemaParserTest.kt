@@ -14,12 +14,13 @@ class BotSchemaParserTest {
         val result = BotSchemaParser.parseStepsArray(DefaultConfig.DEFAULT_STEPS_JSON)
         assertTrue(result.isSuccess)
         val steps = result.getOrThrow()
-        assertEquals(35, steps.size)
+        assertEquals(33, steps.size)
         assertTrue(steps[0] is BotStep.Wait)
         assertTrue(steps[1] is BotStep.ClickText)
         assertTrue(steps[2] is BotStep.Wait)
         assertTrue(steps[3] is BotStep.OpenUrl)
-        assertTrue(steps[25] is BotStep.ReadQuickCode)
+        assertTrue(steps[7] is BotStep.EnsureWebLogin)
+        assertTrue(steps[23] is BotStep.ReadQuickCode)
     }
 
     @Test

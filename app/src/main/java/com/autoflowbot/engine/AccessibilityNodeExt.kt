@@ -296,9 +296,10 @@ object AccessibilityNodeExt {
         return false
     }
 
-    fun performInputText(node: AccessibilityNodeInfo, text: String): Boolean {
+    suspend fun performInputText(node: AccessibilityNodeInfo, text: String): Boolean {
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        kotlinx.coroutines.delay(150L)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }

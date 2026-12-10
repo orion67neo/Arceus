@@ -119,6 +119,12 @@ sealed interface BotStep {
         override val actionName: String = "read_quick_code"
     }
 
+    data class EnsureWebLogin(
+        val maxAttempts: Int = 10
+    ) : BotStep {
+        override val actionName: String = "ensure_web_login"
+    }
+
     companion object {
         const val DEFAULT_ACTION_TIMEOUT_MS = 8000L
         const val DEFAULT_SWIPE_DURATION_MS = 400L
@@ -253,8 +259,13 @@ object BotSchemaParser {
                 BotStep.ReadQuickCode(timeoutMs = timeout)
             }
 
+            "ensure_web_login" -> {
+                val attempts = (dto.index ?: 10).coerceIn(1, 50)
+                BotStep.EnsureWebLogin(maxAttempts = attempts)
+            }
+
             else -> throw IllegalArgumentException(
-                "Bước #$stepNumber: action '${dto.action}' không hợp lệ. Hỗ trợ: wait, wait_text, click_text, click_id, input_text, swipe, click_coord, back, home, launch_app, open_url, read_quick_code"
+                "Bước #$stepNumber: action '${dto.action}' không hợp lệ. Hỗ trợ: wait, wait_text, click_text, click_id, input_text, swipe, click_coord, back, home, launch_app, open_url, read_quick_code, ensure_web_login"
             )
         }
     }

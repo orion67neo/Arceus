@@ -918,7 +918,96 @@ object BotEngine {
                 }
                 false
             }
+
+            is BotStep.EnsureWebLogin -> {
+                ensureWebLoginLoop(service, config, step.maxAttempts)
+            }
         }
+    }
+
+    private suspend fun ensureWebLoginLoop(
+        service: AccessibilityService,
+        config: BotConfig,
+        maxAttempts: Int
+    ): Boolean {
+        val successPattern =
+            "Continue in browser|Tiếp tục trong trình duyệt|Continue in App|Tiếp tục trong Ứng Dụng|Charts|Marketplace|Bảng xếp hạng|Finish Account Set Up"
+        val username = config.accountUsername.trim()
+        val password = config.accountPassword
+
+        if (username.isBlank() || password.isBlank()) {
+            BotRepository.logWarn("Chưa nhập Tài khoản hoặc Mật khẩu ở mục 4 để đăng nhập web.")
+            return false
+        }
+
+        for (attempt in 1..maxAttempts) {
+            coroutineContext.ensureActive()
+            val rootsNow = AccessibilityNodeExt.collectSearchRoots(service)
+            val alreadyIn = AccessibilityNodeExt.findNodeByTextOptions(rootsNow, successPattern) != null ||
+                AccessibilityNodeExt.findNodeByViewId(rootsNow, "nav-settings") != null
+            if (alreadyIn) {
+                BotRepository.logSuccess("Đã vào được tài khoản Roblox trên web.")
+                return true
+            }
+
+            BotRepository.logInfo("Đăng nhập web lần $attempt/$maxAttempts...")
+
+            val userNode = AccessibilityNodeExt.findEditableNode(
+                roots = rootsNow,
+                targetId = null,
+                hint = "Tên người dùng|Username|Email",
+                index = 0
+            )
+            if (userNode != null) {
+                AccessibilityNodeExt.performInputText(userNode, username)
+                delay(350L)
+            } else {
+                BotRepository.logWarn("Chưa thấy ô nhập Tài khoản trên web (lần $attempt).")
+            }
+
+            val rootsAfterUser = AccessibilityNodeExt.collectSearchRoots(service)
+            val passNode = AccessibilityNodeExt.findEditableNode(
+                roots = rootsAfterUser,
+                targetId = null,
+                hint = "Mật khẩu|Password",
+                index = 1
+            )
+            if (passNode != null) {
+                AccessibilityNodeExt.performInputText(passNode, password)
+                delay(450L)
+            } else {
+                BotRepository.logWarn("Chưa thấy ô nhập Mật khẩu trên web (lần $attempt).")
+            }
+
+            val rootsSubmit = AccessibilityNodeExt.collectSearchRoots(service)
+            val loginBtn = AccessibilityNodeExt.findNodeByTextOptions(
+                roots = rootsSubmit,
+                pattern = "Đăng nhập|Log In|Sign In",
+                index = -1
+            )
+            if (loginBtn != null) {
+                AccessibilityNodeExt.performNodeClick(service, loginBtn)
+            }
+
+            // Chờ tối đa 8s để kiểm tra đăng nhập thành công chưa
+            val checkDeadline = System.currentTimeMillis() + 8000L
+            while (coroutineContext.isActive && System.currentTimeMillis() < checkDeadline) {
+                val checkRoots = AccessibilityNodeExt.collectSearchRoots(service)
+                val loggedIn = AccessibilityNodeExt.findNodeByTextOptions(checkRoots, successPattern) != null ||
+                    AccessibilityNodeExt.findNodeByViewId(checkRoots, "nav-settings") != null
+                if (loggedIn) {
+                    BotRepository.logSuccess("Đăng nhập web thành công ở lần $attempt!")
+                    return true
+                }
+                delay(500L)
+            }
+
+            BotRepository.logWarn("Đăng nhập web chưa thành công (lần $attempt), thử đăng nhập lại...")
+            delay(1500L)
+        }
+
+        BotRepository.logError("Đăng nhập web thất bại sau $maxAttempts lần thử.")
+        return false
     }
 
     private fun describeStep(step: BotStep): String = when (step) {
@@ -934,5 +1023,6 @@ object BotEngine {
         is BotStep.LaunchApp -> "Mở app '${step.packageName}'"
         is BotStep.OpenUrl -> "Mở link '${step.url}'"
         is BotStep.ReadQuickCode -> "Đọc mã Quick Sign-In (Tùy chọn 2)"
+        is BotStep.EnsureWebLogin -> "Đăng nhập web (tối đa ${step.maxAttempts} lần)"
     }
 }
