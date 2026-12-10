@@ -1,6 +1,6 @@
 {
-  "config_version": 10,
-  "download_url": "https://v5.spdmteam.com/",
+  "config_version": 12,
+  "download_url": "https://android.spdmteam.com/",
   "target_package": "",
   "default_delay_ms": 2500,
   "steps": [

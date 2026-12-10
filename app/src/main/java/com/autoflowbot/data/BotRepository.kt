@@ -88,9 +88,18 @@ object BotRepository {
         } else {
             val savedBundledVersion = prefs[KEY_BUNDLED_CONFIG_VERSION] ?: 0
             val needsBundledStepsUpgrade = savedBundledVersion < DefaultConfig.DEFAULT_CONFIG_VERSION
+            val savedDownloadUrl = prefs[KEY_DOWNLOAD_URL] ?: DefaultConfig.DEFAULT_DOWNLOAD_URL
+            val resolvedDownloadUrl = if (
+                needsBundledStepsUpgrade &&
+                savedDownloadUrl.equals("https://v5.spdmteam.com/", ignoreCase = true)
+            ) {
+                DefaultConfig.DEFAULT_DOWNLOAD_URL
+            } else {
+                savedDownloadUrl
+            }
             val loadedConfig = BotConfig(
                 remoteConfigUrl = prefs[KEY_REMOTE_CONFIG_URL] ?: DefaultConfig.DEFAULT_REMOTE_CONFIG_URL,
-                downloadUrl = prefs[KEY_DOWNLOAD_URL] ?: DefaultConfig.DEFAULT_DOWNLOAD_URL,
+                downloadUrl = resolvedDownloadUrl,
                 targetPackage = prefs[KEY_TARGET_PACKAGE] ?: DefaultConfig.DEFAULT_TARGET_PACKAGE,
                 stepDelayMs = prefs[KEY_STEP_DELAY_MS] ?: DefaultConfig.DEFAULT_STEP_DELAY_MS,
                 installTimeoutSec = if (needsBundledStepsUpgrade) {
