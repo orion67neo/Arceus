@@ -32,14 +32,19 @@ object AccessibilityNodeExt {
     }
 
     fun getActivePackageName(service: AccessibilityService): String {
-        return service.rootInActiveWindow?.packageName?.toString().orEmpty()
+        val direct = service.rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (direct.isNotEmpty()) return direct
+        return collectSearchRoots(service)
+            .firstOrNull { !it.packageName.isNullOrBlank() }
+            ?.packageName?.toString().orEmpty()
     }
 
     fun findNodeByTextOptions(
         roots: List<AccessibilityNodeInfo>,
         pattern: String,
         index: Int = 0,
-        exactOnly: Boolean = false
+        exactOnly: Boolean = false,
+        includeInvisible: Boolean = false
     ): AccessibilityNodeInfo? {
         val options = pattern.split("|")
             .map { it.trim() }
@@ -51,7 +56,7 @@ object AccessibilityNodeExt {
 
         for (root in roots) {
             traverse(root) { node ->
-                if (!node.isVisibleToUser) return@traverse
+                if (!includeInvisible && !node.isVisibleToUser) return@traverse
                 val text = node.text?.toString()?.trim().orEmpty()
                 val desc = node.contentDescription?.toString()?.trim().orEmpty()
 
@@ -72,7 +77,40 @@ object AccessibilityNodeExt {
         }
 
         val combined = if (exactMatches.isNotEmpty()) exactMatches else containsMatches
-        return combined.getOrNull(index) ?: combined.firstOrNull()
+        val picked = combined.getOrNull(index) ?: combined.firstOrNull()
+        if (picked == null && !includeInvisible) {
+            return findNodeByTextOptions(
+                roots = roots,
+                pattern = pattern,
+                index = index,
+                exactOnly = exactOnly,
+                includeInvisible = true
+            )
+        }
+        return picked
+    }
+
+    fun findFirstByAnyViewId(
+        roots: List<AccessibilityNodeInfo>,
+        viewIds: List<String>
+    ): AccessibilityNodeInfo? {
+        for (viewId in viewIds) {
+            val found = findNodeByViewId(roots, viewId, 0)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    suspend fun tapNodeCenter(
+        service: AccessibilityService,
+        node: AccessibilityNodeInfo
+    ): Boolean {
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        if (!rect.isEmpty && rect.centerX() >= 0 && rect.centerY() >= 0) {
+            return dispatchTap(service, rect.centerX(), rect.centerY())
+        }
+        return false
     }
 
     fun findNodeByViewId(

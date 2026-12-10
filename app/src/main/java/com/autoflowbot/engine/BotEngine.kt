@@ -42,10 +42,19 @@ object BotEngine {
         "com.xiaomi.market"
     )
 
+    private val launchButtonIds = listOf(
+        "com.android.packageinstaller:id/launch_button",
+        "com.google.android.packageinstaller:id/launch_button",
+        "com.miui.packageinstaller:id/launch_button",
+        "com.samsung.android.packageinstaller:id/launch_button"
+    )
+
     private const val INSTALL_CONFIRM_LABELS =
         "Cài đặt|Install|Cập nhật|Update|Tiếp tục|Continue|Vẫn cài đặt|Install anyway|Cho phép|Allow|Đồng ý|OK|Tin cậy|Trust"
 
-    private const val INSTALL_DONE_OPEN_LABELS = "Mở|Open|Mở ứng dụng|Open app"
+    private const val INSTALL_DONE_OPEN_LABELS = "Mở|Open|Mở ứng dụng|Open app|Khởi chạy|Launch"
+
+    private const val INSTALL_DONE_BANNER_LABELS = "Ứng dụng đã được cài đặt|App installed"
 
     private data class InstallMonitorResult(
         val openedByButton: Boolean = false,
@@ -167,6 +176,11 @@ object BotEngine {
         var installResult = InstallMonitorResult()
 
         if (hasDownloadUrl) {
+            val launchableBefore = if (targetPackage.isEmpty()) {
+                ApkInstallerHelper.getLaunchablePackages(context)
+            } else {
+                emptySet()
+            }
             val wasInstalledBefore = targetPackage.isNotEmpty() &&
                 ApkInstallerHelper.isPackageInstalled(context, targetPackage)
             val versionBefore = if (wasInstalledBefore) {
@@ -217,15 +231,21 @@ object BotEngine {
             coroutineContext.ensureActive()
 
             if (activeConfig.autoConfirmInstall || activeConfig.autoLaunchAndRun) {
+                val effectiveTimeoutSec = if (linkMode == LinkMode.WEB_LINK) {
+                    activeConfig.installTimeoutSec.coerceAtLeast(300)
+                } else {
+                    activeConfig.installTimeoutSec
+                }
                 installResult = monitorAndConfirmInstall(
                     context = context,
                     serviceProvider = serviceProvider,
                     targetPackage = targetPackage,
+                    launchableBefore = launchableBefore,
                     wasInstalledBefore = wasInstalledBefore,
                     versionBefore = versionBefore,
                     autoConfirmInstall = activeConfig.autoConfirmInstall,
                     autoOpenWhenDone = activeConfig.autoLaunchAndRun,
-                    timeoutSec = activeConfig.installTimeoutSec
+                    timeoutSec = effectiveTimeoutSec
                 )
             }
         } else {
@@ -321,6 +341,7 @@ object BotEngine {
         context: Context,
         serviceProvider: () -> AccessibilityService?,
         targetPackage: String,
+        launchableBefore: Set<String>,
         wasInstalledBefore: Boolean,
         versionBefore: Long?,
         autoConfirmInstall: Boolean,
@@ -350,17 +371,21 @@ object BotEngine {
         }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
 
-        val deadlineMs = System.currentTimeMillis() + timeoutSec.coerceAtLeast(10) * 1000L
+        var deadlineMs = System.currentTimeMillis() + timeoutSec.coerceAtLeast(10) * 1000L
         var lastClickTimeMs = 0L
+        var openClickAttempts = 0
         var openedByButton = false
         var detectedPackage: String? = null
         var installConfirmedAtMs: Long? = null
+        var loopCount = 0
 
         try {
             // Cho UI hệ thống 1 giây để hiển thị dialog cài đặt
             delay(1000L)
 
             while (coroutineContext.isActive && System.currentTimeMillis() < deadlineMs) {
+                loopCount++
+
                 val installedBroadcastPkg = installedPackageRef.get()
                 if (installedBroadcastPkg != null && detectedPackage == null) {
                     detectedPackage = installedBroadcastPkg
@@ -369,81 +394,164 @@ object BotEngine {
                     if (!autoOpenWhenDone) break
                 }
 
-                // Kiểm tra qua PackageManager nếu broadcast bị trễ
-                if (targetPackage.isNotEmpty() && detectedPackage == null) {
-                    val installedNow = ApkInstallerHelper.isPackageInstalled(context, targetPackage)
-                    val versionNow = if (installedNow) {
-                        ApkInstallerHelper.getPackageVersionCode(context, targetPackage)
-                    } else {
-                        null
-                    }
-                    if (!wasInstalledBefore && installedNow) {
-                        detectedPackage = targetPackage
-                        installConfirmedAtMs = System.currentTimeMillis()
-                        BotRepository.logSuccess("Xác nhận gói $targetPackage đã xuất hiện trên thiết bị.")
-                        if (!autoOpenWhenDone) break
-                    } else if (wasInstalledBefore && versionBefore != null && versionNow != null && versionNow > versionBefore) {
-                        detectedPackage = targetPackage
-                        installConfirmedAtMs = System.currentTimeMillis()
-                        BotRepository.logSuccess("Xác nhận gói $targetPackage đã cập nhật lên version $versionNow.")
-                        if (!autoOpenWhenDone) break
+                // Kiểm tra qua PackageManager nếu broadcast bị trễ hoặc bị bỏ lỡ
+                if (detectedPackage == null) {
+                    if (targetPackage.isNotEmpty()) {
+                        val installedNow = ApkInstallerHelper.isPackageInstalled(context, targetPackage)
+                        val versionNow = if (installedNow) {
+                            ApkInstallerHelper.getPackageVersionCode(context, targetPackage)
+                        } else {
+                            null
+                        }
+                        if (!wasInstalledBefore && installedNow) {
+                            detectedPackage = targetPackage
+                            installConfirmedAtMs = System.currentTimeMillis()
+                            BotRepository.logSuccess("Xác nhận gói $targetPackage đã xuất hiện trên thiết bị.")
+                            if (!autoOpenWhenDone) break
+                        } else if (wasInstalledBefore && versionBefore != null && versionNow != null && versionNow > versionBefore) {
+                            detectedPackage = targetPackage
+                            installConfirmedAtMs = System.currentTimeMillis()
+                            BotRepository.logSuccess("Xác nhận gói $targetPackage đã cập nhật lên version $versionNow.")
+                            if (!autoOpenWhenDone) break
+                        }
+                    } else if (loopCount % 4 == 0) {
+                        val newlyAdded = ApkInstallerHelper.getLaunchablePackages(context) - launchableBefore - context.packageName
+                        if (newlyAdded.isNotEmpty()) {
+                            detectedPackage = newlyAdded.first()
+                            installConfirmedAtMs = System.currentTimeMillis()
+                            BotRepository.logSuccess("Phát hiện ứng dụng mới vừa cài: $detectedPackage")
+                            if (!autoOpenWhenDone) break
+                        }
                     }
                 }
 
                 val service = serviceProvider()
                 if (service != null) {
-                    val activePkg = AccessibilityNodeExt.getActivePackageName(service).lowercase()
-                    val isInstallerWindow = installerPackageMarkers.any { activePkg.contains(it) }
+                    val allRoots = AccessibilityNodeExt.collectSearchRoots(service)
+                    var installerRoots = allRoots.filter { root ->
+                        val pkg = root.packageName?.toString()?.lowercase().orEmpty()
+                        installerPackageMarkers.any { pkg.contains(it) }
+                    }
 
-                    if (isInstallerWindow) {
-                        val roots = AccessibilityNodeExt.collectSearchRoots(service)
+                    // Fallback cho các trình cài đặt OEM có package name lạ
+                    if (installerRoots.isEmpty()) {
+                        val fallbackRoot = allRoots.firstOrNull { root ->
+                            val single = listOf(root)
+                            AccessibilityNodeExt.findFirstByAnyViewId(single, launchButtonIds) != null ||
+                                AccessibilityNodeExt.findNodeByTextOptions(
+                                    roots = single,
+                                    pattern = INSTALL_DONE_BANNER_LABELS,
+                                    exactOnly = false
+                                ) != null
+                        }
+                        if (fallbackRoot != null) {
+                            installerRoots = listOf(fallbackRoot)
+                        }
+                    }
+
+                    if (installerRoots.isNotEmpty()) {
+                        // Không để hết timeout giữa chừng khi màn hình trình cài đặt vẫn đang mở
                         val now = System.currentTimeMillis()
+                        if (deadlineMs - now < 20_000L) {
+                            deadlineMs = now + 30_000L
+                        }
 
-                        val openNode = AccessibilityNodeExt.findNodeByTextOptions(
-                            roots = roots,
-                            pattern = INSTALL_DONE_OPEN_LABELS,
-                            exactOnly = true
-                        )
-                        val updateOrInstallNode = AccessibilityNodeExt.findNodeByTextOptions(
-                            roots = roots,
-                            pattern = INSTALL_CONFIRM_LABELS,
-                            exactOnly = true
+                        val openNode = AccessibilityNodeExt.findFirstByAnyViewId(installerRoots, launchButtonIds)
+                            ?: AccessibilityNodeExt.findNodeByTextOptions(
+                                roots = installerRoots,
+                                pattern = INSTALL_DONE_OPEN_LABELS,
+                                exactOnly = true
+                            )
+                        val installedBanner = AccessibilityNodeExt.findNodeByTextOptions(
+                            roots = installerRoots,
+                            pattern = INSTALL_DONE_BANNER_LABELS,
+                            exactOnly = false
                         )
 
-                        if (updateOrInstallNode != null && autoConfirmInstall && now - lastClickTimeMs > 1200L) {
-                            val label = updateOrInstallNode.text?.toString()
-                                ?: updateOrInstallNode.contentDescription?.toString()
-                                ?: "Xác nhận"
-                            if (AccessibilityNodeExt.performNodeClick(service, updateOrInstallNode)) {
-                                lastClickTimeMs = now
-                                BotRepository.logInfo("Đã tự bấm nút cài đặt: '$label'")
+                        if (openNode != null || installedBanner != null) {
+                            if (detectedPackage == null && targetPackage.isEmpty()) {
+                                val newlyAdded = ApkInstallerHelper.getLaunchablePackages(context) -
+                                    launchableBefore - context.packageName
+                                if (newlyAdded.isNotEmpty()) {
+                                    detectedPackage = newlyAdded.first()
+                                }
                             }
-                        } else if (openNode != null && updateOrInstallNode == null) {
+
                             val targetReady = targetPackage.isEmpty() ||
                                 detectedPackage != null ||
                                 ApkInstallerHelper.isPackageInstalled(context, targetPackage)
-                            if (targetReady) {
+
+                            if (openNode != null && targetReady) {
                                 BotRepository.logSuccess("Trình cài đặt báo hoàn tất (có nút Mở/Open).")
-                                if (autoOpenWhenDone) {
-                                    if (AccessibilityNodeExt.performNodeClick(service, openNode)) {
+                                if (!autoOpenWhenDone) {
+                                    break
+                                }
+
+                                if (openClickAttempts < 3) {
+                                    openClickAttempts++
+                                    // Thử ACTION_CLICK trước, sau đó kiểm tra nếu màn hình cài đặt chưa thoát thì chạm tọa độ trực tiếp
+                                    AccessibilityNodeExt.performNodeClick(service, openNode)
+                                    delay(800L)
+
+                                    val stillOnInstaller = AccessibilityNodeExt.collectSearchRoots(service).any { root ->
+                                        val pkg = root.packageName?.toString()?.lowercase().orEmpty()
+                                        installerPackageMarkers.any { pkg.contains(it) } &&
+                                            (AccessibilityNodeExt.findFirstByAnyViewId(listOf(root), launchButtonIds) != null ||
+                                                AccessibilityNodeExt.findNodeByTextOptions(listOf(root), INSTALL_DONE_OPEN_LABELS, exactOnly = true) != null)
+                                    }
+
+                                    if (stillOnInstaller) {
+                                        BotRepository.logInfo("Thử chạm trực tiếp vào tọa độ nút Mở (lần $openClickAttempts)...")
+                                        AccessibilityNodeExt.tapNodeCenter(service, openNode)
+                                        delay(800L)
+                                    } else {
                                         openedByButton = true
                                         BotRepository.logInfo("Đã bấm nút Mở ứng dụng từ trình cài đặt.")
+                                        break
                                     }
+
+                                    val stillAfterTap = AccessibilityNodeExt.collectSearchRoots(service).any { root ->
+                                        val pkg = root.packageName?.toString()?.lowercase().orEmpty()
+                                        installerPackageMarkers.any { pkg.contains(it) } &&
+                                            AccessibilityNodeExt.findNodeByTextOptions(listOf(root), INSTALL_DONE_BANNER_LABELS) != null
+                                    }
+                                    if (!stillAfterTap) {
+                                        openedByButton = true
+                                        BotRepository.logInfo("Đã mở ứng dụng thành công bằng thao tác chạm nút Mở.")
+                                        break
+                                    }
+                                } else {
+                                    // Đã thử bấm Mở 3 lần vẫn chưa thoát -> thoát vòng lặp để launch trực tiếp bằng Package Name
+                                    break
                                 }
-                                break
+                            }
+                        } else if (autoConfirmInstall && now - lastClickTimeMs > 1200L) {
+                            val updateOrInstallNode = AccessibilityNodeExt.findNodeByTextOptions(
+                                roots = installerRoots,
+                                pattern = INSTALL_CONFIRM_LABELS,
+                                exactOnly = true
+                            )
+                            if (updateOrInstallNode != null) {
+                                val label = updateOrInstallNode.text?.toString()
+                                    ?: updateOrInstallNode.contentDescription?.toString()
+                                    ?: "Xác nhận"
+                                if (AccessibilityNodeExt.performNodeClick(service, updateOrInstallNode)) {
+                                    lastClickTimeMs = now
+                                    BotRepository.logInfo("Đã tự bấm nút cài đặt: '$label'")
+                                }
                             }
                         }
                     }
                 }
 
-                // Nếu đã xác nhận cài xong từ broadcast/PackageManager, đợi tối đa 2.5s để bấm nút "Mở" nếu có,
+                // Nếu đã xác nhận cài xong từ broadcast/PackageManager, đợi tối đa 4s để bấm nút "Mở" nếu có,
                 // sau đó thoát vòng lặp để launch trực tiếp bằng Package Name.
                 val confirmedAt = installConfirmedAtMs
-                if (confirmedAt != null && System.currentTimeMillis() - confirmedAt >= 2500L) {
+                if (confirmedAt != null && System.currentTimeMillis() - confirmedAt >= 4000L) {
                     break
                 }
 
-                delay(500L)
+                delay(450L)
             }
 
             if (detectedPackage == null && !openedByButton && System.currentTimeMillis() >= deadlineMs) {

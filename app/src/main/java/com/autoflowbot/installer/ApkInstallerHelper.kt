@@ -74,6 +74,22 @@ object ApkInstallerHelper {
         }.getOrNull()
     }
 
+    fun getLaunchablePackages(context: Context): Set<String> {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val resolveInfos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.queryIntentActivities(
+                intent,
+                PackageManager.ResolveInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.queryIntentActivities(intent, 0)
+        }
+        return resolveInfos.mapNotNull { it.activityInfo?.packageName }.toSet()
+    }
+
     fun launchTargetApp(context: Context, packageName: String): Boolean {
         if (packageName.isBlank()) return false
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false

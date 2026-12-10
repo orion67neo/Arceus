@@ -14,7 +14,7 @@ object DefaultConfig {
 
     const val DEFAULT_STEP_DELAY_MS: Long = 2500L
 
-    const val DEFAULT_INSTALL_TIMEOUT_SEC: Int = 120
+    const val DEFAULT_INSTALL_TIMEOUT_SEC: Int = 300
 
     const val DEFAULT_AUTO_SYNC_ON_RUN: Boolean = false
 
