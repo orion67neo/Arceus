@@ -14,16 +14,22 @@ object AccessibilityNodeExt {
     fun collectSearchRoots(service: AccessibilityService): List<AccessibilityNodeInfo> {
         val roots = mutableListOf<AccessibilityNodeInfo>()
         val seenWindowIds = HashSet<Int>()
+        val selfPkg = service.packageName
 
         service.rootInActiveWindow?.let { active ->
-            roots.add(active)
-            seenWindowIds.add(active.windowId)
+            if (active.packageName?.toString() != selfPkg) {
+                roots.add(active)
+                seenWindowIds.add(active.windowId)
+            }
         }
 
         runCatching {
             service.windows?.forEach { window ->
                 val root = window.root
-                if (root != null && seenWindowIds.add(root.windowId)) {
+                if (root != null &&
+                    root.packageName?.toString() != selfPkg &&
+                    seenWindowIds.add(root.windowId)
+                ) {
                     roots.add(root)
                 }
             }

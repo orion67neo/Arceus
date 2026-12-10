@@ -212,6 +212,7 @@ fun AutoFlowBotScreen(
                 installTimeoutSecondsText = uiState.installTimeoutSecondsText,
                 autoConfirmInstall = uiState.autoConfirmInstall,
                 autoLaunchAndRun = uiState.autoLaunchAndRun,
+                showFloatingLog = uiState.showFloatingLog,
                 stepsJson = uiState.stepsJson,
                 stepsJsonError = uiState.stepsJsonError,
                 onTargetPackageChange = viewModel::onTargetPackageChange,
@@ -219,6 +220,7 @@ fun AutoFlowBotScreen(
                 onInstallTimeoutChange = viewModel::onInstallTimeoutSecondsChange,
                 onAutoConfirmChange = viewModel::onAutoConfirmInstallChange,
                 onAutoLaunchChange = viewModel::onAutoLaunchAndRunChange,
+                onShowFloatingLogChange = viewModel::onShowFloatingLogChange,
                 onStepsJsonChange = viewModel::onStepsJsonChange,
                 onFormatStepsJson = viewModel::formatStepsJson
             )
@@ -458,6 +460,7 @@ private fun QuickSettingsCard(
     installTimeoutSecondsText: String,
     autoConfirmInstall: Boolean,
     autoLaunchAndRun: Boolean,
+    showFloatingLog: Boolean,
     stepsJson: String,
     stepsJsonError: String?,
     onTargetPackageChange: (String) -> Unit,
@@ -465,6 +468,7 @@ private fun QuickSettingsCard(
     onInstallTimeoutChange: (String) -> Unit,
     onAutoConfirmChange: (Boolean) -> Unit,
     onAutoLaunchChange: (Boolean) -> Unit,
+    onShowFloatingLogChange: (Boolean) -> Unit,
     onStepsJsonChange: (String) -> Unit,
     onFormatStepsJson: () -> Unit
 ) {
@@ -516,6 +520,12 @@ private fun QuickSettingsCard(
             label = "Cài xong tự mở app và chạy chuỗi thao tác tiếp theo",
             checked = autoLaunchAndRun,
             onCheckedChange = onAutoLaunchChange
+        )
+
+        SwitchRow(
+            label = "Hiện cửa sổ nổi (PiP) xem log trực tiếp khi chạy",
+            checked = showFloatingLog,
+            onCheckedChange = onShowFloatingLogChange
         )
 
         Spacer(modifier = Modifier.height(6.dp))

@@ -28,10 +28,11 @@ data class MainUiState(
     val remoteConfigUrl: String = "",
     val targetPackage: String = "",
     val stepDelaySecondsText: String = "2.5",
-    val installTimeoutSecondsText: String = "120",
+    val installTimeoutSecondsText: String = "300",
     val autoSyncOnRun: Boolean = false,
     val autoConfirmInstall: Boolean = true,
     val autoLaunchAndRun: Boolean = true,
+    val showFloatingLog: Boolean = true,
     val stepsJson: String = "",
     val stepsJsonError: String? = null,
     val isFetchingServerConfig: Boolean = false,
@@ -100,6 +101,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onAutoLaunchAndRunChange(enabled: Boolean) {
         _uiState.update { it.copy(autoLaunchAndRun = enabled) }
+    }
+
+    fun onShowFloatingLogChange(enabled: Boolean) {
+        _uiState.update { it.copy(showFloatingLog = enabled) }
     }
 
     fun onStepsJsonChange(value: String) {
@@ -227,6 +232,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             autoSyncOnRun = state.autoSyncOnRun,
             autoConfirmInstall = state.autoConfirmInstall,
             autoLaunchAndRun = state.autoLaunchAndRun,
+            showFloatingLog = state.showFloatingLog,
             stepsJson = state.stepsJson.trim()
         )
     }
@@ -248,6 +254,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 autoSyncOnRun = config.autoSyncOnRun,
                 autoConfirmInstall = config.autoConfirmInstall,
                 autoLaunchAndRun = config.autoLaunchAndRun,
+                showFloatingLog = config.showFloatingLog,
                 stepsJson = config.stepsJson,
                 stepsJsonError = validation.exceptionOrNull()?.message
             )

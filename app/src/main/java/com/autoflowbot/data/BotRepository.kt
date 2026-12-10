@@ -44,6 +44,7 @@ object BotRepository {
     private val KEY_AUTO_SYNC_ON_RUN = booleanPreferencesKey("auto_sync_on_run")
     private val KEY_AUTO_CONFIRM_INSTALL = booleanPreferencesKey("auto_confirm_install")
     private val KEY_AUTO_LAUNCH_AND_RUN = booleanPreferencesKey("auto_launch_and_run")
+    private val KEY_SHOW_FLOATING_LOG = booleanPreferencesKey("show_floating_log")
     private val KEY_STEPS_JSON = stringPreferencesKey("steps_json")
 
     private lateinit var appContext: Context
@@ -90,6 +91,7 @@ object BotRepository {
                 autoSyncOnRun = prefs[KEY_AUTO_SYNC_ON_RUN] ?: DefaultConfig.DEFAULT_AUTO_SYNC_ON_RUN,
                 autoConfirmInstall = prefs[KEY_AUTO_CONFIRM_INSTALL] ?: DefaultConfig.DEFAULT_AUTO_CONFIRM_INSTALL,
                 autoLaunchAndRun = prefs[KEY_AUTO_LAUNCH_AND_RUN] ?: DefaultConfig.DEFAULT_AUTO_LAUNCH_AND_RUN,
+                showFloatingLog = prefs[KEY_SHOW_FLOATING_LOG] ?: DefaultConfig.DEFAULT_SHOW_FLOATING_LOG,
                 stepsJson = prefs[KEY_STEPS_JSON] ?: DefaultConfig.DEFAULT_STEPS_JSON
             )
         }
@@ -135,6 +137,7 @@ object BotRepository {
             prefs[KEY_AUTO_SYNC_ON_RUN] = config.autoSyncOnRun
             prefs[KEY_AUTO_CONFIRM_INSTALL] = config.autoConfirmInstall
             prefs[KEY_AUTO_LAUNCH_AND_RUN] = config.autoLaunchAndRun
+            prefs[KEY_SHOW_FLOATING_LOG] = config.showFloatingLog
             prefs[KEY_STEPS_JSON] = config.stepsJson
         }
     }

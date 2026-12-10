@@ -11,5 +11,6 @@ data class BotConfig(
     val autoSyncOnRun: Boolean = DefaultConfig.DEFAULT_AUTO_SYNC_ON_RUN,
     val autoConfirmInstall: Boolean = DefaultConfig.DEFAULT_AUTO_CONFIRM_INSTALL,
     val autoLaunchAndRun: Boolean = DefaultConfig.DEFAULT_AUTO_LAUNCH_AND_RUN,
+    val showFloatingLog: Boolean = DefaultConfig.DEFAULT_SHOW_FLOATING_LOG,
     val stepsJson: String = DefaultConfig.DEFAULT_STEPS_JSON
 )

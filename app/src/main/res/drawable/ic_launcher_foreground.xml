@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Vòng cung tự động hóa phía ngoài -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,24 A30,30 0 1,1 26.8,66.7"
+        android:strokeColor="#80DEEA"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.5" />
+
+    <!-- Đầu mũi tên trên vòng cung -->
+    <path
+        android:fillColor="#80DEEA"
+        android:pathData="M21,62 L32,63 L27,73 Z" />
+
+    <!-- Thân / đầu Bot bo góc -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,40 L70,40 A6,6 0 0,1 76,46 L76,65 A6,6 0 0,1 70,71 L38,71 A6,6 0 0,1 32,65 L32,46 A6,6 0 0,1 38,40 Z" />
+
+    <!-- Ăng-ten Bot -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,32 L54,40"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.5" />
+    <path
+        android:fillColor="#80DEEA"
+        android:pathData="M54,28 A3.5,3.5 0 1,1 53.99,28 Z" />
+
+    <!-- Biểu tượng Play/Flow ở giữa mặt Bot -->
+    <path
+        android:fillColor="#1565C0"
+        android:pathData="M48,47.5 L64,55.5 L48,63.5 Z" />
+</vector>

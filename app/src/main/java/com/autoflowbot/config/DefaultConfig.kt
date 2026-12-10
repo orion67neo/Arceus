@@ -22,6 +22,8 @@ object DefaultConfig {
 
     const val DEFAULT_AUTO_LAUNCH_AND_RUN: Boolean = true
 
+    const val DEFAULT_SHOW_FLOATING_LOG: Boolean = true
+
     val DEFAULT_STEPS_JSON: String = """
         [
           {
