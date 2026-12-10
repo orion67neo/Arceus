@@ -290,12 +290,15 @@ private fun PermissionChecklistCard(
     SectionCard(title = "2. Kiểm tra quyền hệ thống") {
         PermissionRow(
             title = "Quyền Trợ năng (Accessibility Service)",
-            subtitle = if (permissions.accessibilityEnabled) {
-                if (serviceConnected) "Đã bật & đang kết nối" else "Đã bật (đang chờ hệ thống gắn service)"
-            } else {
-                "Bắt buộc để tự bấm cài đặt và thao tác UI"
+            subtitle = when {
+                permissions.accessibilityEnabled && serviceConnected ->
+                    "Đã bật & đang kết nối"
+                permissions.accessibilityEnabled && !serviceConnected ->
+                    "Hệ thống chưa gắn lại service sau khi cập nhật APK — hãy tắt rồi bật lại"
+                else ->
+                    "Bắt buộc để tự bấm cài đặt và thao tác UI"
             },
-            granted = permissions.accessibilityEnabled,
+            granted = permissions.accessibilityEnabled && serviceConnected,
             onClick = onOpenAccessibility
         )
         HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))

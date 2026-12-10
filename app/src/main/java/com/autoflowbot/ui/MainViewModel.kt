@@ -13,6 +13,7 @@ import com.autoflowbot.model.BotSchemaParser
 import com.autoflowbot.model.PermissionStatus
 import com.autoflowbot.service.BotAccessibilityService
 import com.autoflowbot.util.PermissionUtils
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -187,14 +188,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startBot() {
         refreshPermissions()
         val permissions = _uiState.value.permissions
-        if (!permissions.accessibilityEnabled || BotAccessibilityService.instance == null) {
+        if (!permissions.accessibilityEnabled) {
             emitMessage("Chưa bật Quyền Trợ năng (Accessibility Service). Vui lòng bật trước khi chạy!")
-            BotRepository.logWarn("Từ chối chạy: chưa cấp hoặc chưa kết nối Quyền Trợ năng.")
+            BotRepository.logWarn("Từ chối chạy: chưa bật Quyền Trợ năng.")
             return
         }
 
         val validatedConfig = buildValidatedConfig() ?: return
         viewModelScope.launch {
+            if (BotAccessibilityService.instance == null) {
+                BotRepository.logInfo("Đang chờ hệ thống kết nối lại dịch vụ Trợ năng...")
+                repeat(10) {
+                    if (BotAccessibilityService.instance != null) return@repeat
+                    delay(200L)
+                }
+            }
+
+            if (BotAccessibilityService.instance == null) {
+                emitMessage("Android chưa kết nối lại Trợ năng sau khi cập nhật APK. Hãy tắt rồi bật lại AutoFlowBot trong Cài đặt Trợ năng!")
+                BotRepository.logWarn("Quyền Trợ năng đang bật nhưng hệ thống chưa gắn lại service. Đang mở Cài đặt Trợ năng...")
+                runCatching { PermissionUtils.openAccessibilitySettings(getApplication()) }
+                return@launch
+            }
+
             BotRepository.saveConfig(validatedConfig)
             BotEngine.start(
                 context = getApplication(),
