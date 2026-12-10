@@ -51,9 +51,17 @@ object ScreenOcrHelper {
         return shotMutex.withLock {
             var bitmap: Bitmap? = null
 
-            // 1. Ưu tiên MediaProjection nếu đã bật (hoạt động trên cả Android 8, 9, 10, 11+)
+            // 1. Ưu tiên MediaProjection nếu đã bật (tự xoay lại VirtualDisplay nếu màn hình đổi dọc/ngang)
             if (MediaProjectionCapture.isReady()) {
+                val resized = MediaProjectionCapture.ensureOrientationMatches(service)
+                if (resized) {
+                    delay(350L)
+                }
                 bitmap = MediaProjectionCapture.captureBitmap()
+                if (bitmap == null && resized) {
+                    delay(350L)
+                    bitmap = MediaProjectionCapture.captureBitmap()
+                }
             }
 
             // 2. Nếu chưa có bitmap và đang ở Android 11+ (API 30+), dùng AccessibilityService.takeScreenshot

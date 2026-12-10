@@ -36,6 +36,15 @@ object MediaProjectionCapture {
     private var handlerThread: HandlerThread? = null
 
     @Volatile
+    private var captureHandler: Handler? = null
+
+    @Volatile
+    private var captureWidth: Int = 0
+
+    @Volatile
+    private var captureHeight: Int = 0
+
+    @Volatile
     private var latestFrame: Bitmap? = null
 
     private val lock = Any()
@@ -55,24 +64,13 @@ object MediaProjectionCapture {
 
             val (w, h) = AccessibilityNodeExt.realScreenSize(context)
             val density = context.resources.displayMetrics.densityDpi
-            val captureWidth = w.coerceAtLeast(1)
-            val captureHeight = h.coerceAtLeast(1)
+            captureWidth = w.coerceAtLeast(1)
+            captureHeight = h.coerceAtLeast(1)
 
             val thread = HandlerThread("AutoFlowOcrCapture").apply { start() }
             val handler = Handler(thread.looper)
 
-            val reader = ImageReader.newInstance(captureWidth, captureHeight, PixelFormat.RGBA_8888, 2)
-            reader.setOnImageAvailableListener({ r ->
-                val img = runCatching { r.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
-                val bmp = imageToBitmap(img)
-                if (bmp != null) {
-                    synchronized(lock) {
-                        val old = latestFrame
-                        latestFrame = bmp
-                        if (old != null && !old.isRecycled) old.recycle()
-                    }
-                }
-            }, handler)
+            val reader = createReader(captureWidth, captureHeight, handler)
 
             projection.registerCallback(
                 object : MediaProjection.Callback() {
@@ -108,8 +106,44 @@ object MediaProjectionCapture {
             virtualDisplay = display
             imageReader = reader
             handlerThread = thread
+            captureHandler = handler
             _ready.value = true
             BotRepository.logSuccess("Đã bật quyền quét màn hình OCR (${captureWidth}x${captureHeight}).")
+        }
+    }
+
+    fun ensureOrientationMatches(context: Context): Boolean {
+        synchronized(lock) {
+            val display = virtualDisplay ?: return false
+            val handler = captureHandler ?: return false
+            val (curW, curH) = AccessibilityNodeExt.realScreenSize(context)
+            val targetW = curW.coerceAtLeast(1)
+            val targetH = curH.coerceAtLeast(1)
+            if (targetW == captureWidth && targetH == captureHeight) return false
+
+            val density = context.resources.displayMetrics.densityDpi
+            val newReader = createReader(targetW, targetH, handler)
+            val oldReader = imageReader
+            runCatching {
+                display.resize(targetW, targetH, density)
+                display.surface = newReader.surface
+            }.onFailure {
+                runCatching { newReader.close() }
+                return false
+            }
+
+            runCatching { oldReader?.setOnImageAvailableListener(null, null) }
+            runCatching { oldReader?.close() }
+
+            val oldFrame = latestFrame
+            latestFrame = null
+            if (oldFrame != null && !oldFrame.isRecycled) oldFrame.recycle()
+
+            imageReader = newReader
+            captureWidth = targetW
+            captureHeight = targetH
+            BotRepository.logInfo("Đã xoay lại khung chụp OCR sang ${targetW}x${targetH}.")
+            return true
         }
     }
 
@@ -150,9 +184,28 @@ object MediaProjectionCapture {
         mediaProjection = null
         runCatching { handlerThread?.quitSafely() }
         handlerThread = null
+        captureHandler = null
+        captureWidth = 0
+        captureHeight = 0
         val old = latestFrame
         latestFrame = null
         if (old != null && !old.isRecycled) old.recycle()
+    }
+
+    private fun createReader(width: Int, height: Int, handler: Handler): ImageReader {
+        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        reader.setOnImageAvailableListener({ r ->
+            val img = runCatching { r.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
+            val bmp = imageToBitmap(img)
+            if (bmp != null) {
+                synchronized(lock) {
+                    val old = latestFrame
+                    latestFrame = bmp
+                    if (old != null && !old.isRecycled) old.recycle()
+                }
+            }
+        }, handler)
+        return reader
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
