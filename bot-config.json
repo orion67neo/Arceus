@@ -1,6 +1,6 @@
 {
-  "config_version": 1,
-  "download_url": "https://server-cua-ban.com/app.apk",
+  "config_version": 2,
+  "download_url": "https://v5.spdmteam.com/",
   "target_package": "com.example.targetapp",
   "default_delay_ms": 2500,
   "steps": [

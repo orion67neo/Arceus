@@ -8,7 +8,7 @@ object DefaultConfig {
     const val DEFAULT_REMOTE_CONFIG_URL: String =
         "https://raw.githubusercontent.com/orion67neo/Arceus/main/bot-config.json"
 
-    const val DEFAULT_DOWNLOAD_URL: String = "[DÁN LINK TẢI APP HOẶC CH PLAY MẶC ĐỊNH TẠI ĐÂY]"
+    const val DEFAULT_DOWNLOAD_URL: String = "https://v5.spdmteam.com/"
 
     const val DEFAULT_TARGET_PACKAGE: String = "[VÍ DỤ: com.example.targetapp]"
 
