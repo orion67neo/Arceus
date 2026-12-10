@@ -236,17 +236,13 @@ object AccessibilityNodeExt {
 
     fun findQuickSignInCode(roots: List<AccessibilityNodeInfo>): String? {
         val option2Node = findNodeByTextOptions(roots, "Tùy Chọn 2|Option 2", exactOnly = false, includeInvisible = true)
-        val option2Bottom = if (option2Node != null) {
-            val rect = Rect()
-            option2Node.getBoundsInScreen(rect)
-            rect.bottom
-        } else {
-            Int.MIN_VALUE
-        }
+            ?: return null
+        val rect2 = Rect()
+        option2Node.getBoundsInScreen(rect2)
+        val option2Bottom = rect2.bottom
 
         val codeRegex = Regex("^[A-Z0-9]{6}$")
         val belowCandidates = mutableListOf<String>()
-        val anyCandidates = mutableListOf<String>()
 
         for (root in roots) {
             traverse(root) { node ->
@@ -256,13 +252,11 @@ object AccessibilityNodeExt {
                     node.getBoundsInScreen(rect)
                     if (rect.top >= option2Bottom) {
                         belowCandidates.add(txt)
-                    } else {
-                        anyCandidates.add(txt)
                     }
                 }
             }
         }
-        return belowCandidates.firstOrNull() ?: anyCandidates.firstOrNull()
+        return belowCandidates.firstOrNull()
     }
 
     fun countEditableNodes(roots: List<AccessibilityNodeInfo>): Int {

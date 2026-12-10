@@ -158,26 +158,25 @@ object ScreenOcrHelper {
     }
 
     fun findQuickCodeInLines(lines: List<OcrLineBox>): String? {
+        // Bắt buộc phải thấy 'Tùy Chọn 2' / 'Option 2' trên màn hình mới được đọc mã
+        // để tránh đọc nhầm chữ trên poster game nền (như DRIVING/JRIVNG, RIVALS, EMPIRE...)
         val option2 = lines.firstOrNull { line ->
             line.normalized.contains("tuy chon 2") || line.normalized.contains("option 2")
-        }
-        val option2Bottom = option2?.bounds?.bottom ?: Int.MIN_VALUE
+        } ?: return null
+
+        val option2Bottom = option2.bounds.bottom
         val exactSixRegex = Regex("^[A-Z0-9]{6}$")
         val nearSixRegex = Regex("^[A-Z0-9]{6,8}$")
 
         val exactBelow = mutableListOf<String>()
         val nearBelow = mutableListOf<String>()
-        val exactAny = mutableListOf<String>()
 
         for (line in lines) {
+            if (line.bounds.top < option2Bottom) continue
             val compact = line.text.replace("\\s+".toRegex(), "").uppercase()
             if (exactSixRegex.matches(compact)) {
-                if (line.bounds.top >= option2Bottom) {
-                    exactBelow.add(compact)
-                } else {
-                    exactAny.add(compact)
-                }
-            } else if (option2 != null && line.bounds.top >= option2Bottom && nearSixRegex.matches(compact)) {
+                exactBelow.add(compact)
+            } else if (nearSixRegex.matches(compact)) {
                 nearBelow.add(compact)
             }
         }
@@ -192,7 +191,7 @@ object ScreenOcrHelper {
             }
         }
 
-        return exactAny.firstOrNull() ?: nearBelow.firstOrNull()?.take(6)
+        return nearBelow.firstOrNull()?.take(6)
     }
 
     private fun repairBoldOcrCode(raw: String): String {
