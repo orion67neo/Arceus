@@ -901,21 +901,62 @@ object BotEngine {
             }
 
             is BotStep.ReadQuickCode -> {
-                val deadline = System.currentTimeMillis() + step.timeoutMs
-                while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+                val maxAttempts = 12
+                val yFallbacks = listOf(0.75, 0.72, 0.78)
+                val quickBtnPattern = "Đăng nhập nhanh|Quick Sign-in|Quick Sign In|Use Another Device"
+                val quickScreenPattern = "Tùy Chọn 1|Tùy Chọn 2|Option 1|Option 2"
+
+                for (attempt in 1..maxAttempts) {
+                    coroutineContext.ensureActive()
                     val roots = AccessibilityNodeExt.collectSearchRoots(service)
-                    val code = AccessibilityNodeExt.findQuickSignInCode(roots)
-                    if (!code.isNullOrBlank()) {
-                        savedQuickCode = code
+
+                    // 1. Kiểm tra nếu đã thấy mã 6 ký tự thì lấy luôn
+                    val codeNow = AccessibilityNodeExt.findQuickSignInCode(roots)
+                    if (!codeNow.isNullOrBlank()) {
+                        savedQuickCode = codeNow
                         runCatching {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("quick_code", code))
+                            cm?.setPrimaryClip(ClipData.newPlainText("quick_code", codeNow))
                         }
-                        BotRepository.logSuccess("Đã lấy được mã Quick Sign-In: $code")
+                        BotRepository.logSuccess("Đã lấy được mã Quick Sign-In: $codeNow")
                         return true
                     }
-                    delay(350L)
+
+                    // 2. Nếu chưa thấy màn hình Tùy Chọn 1/2 -> thử bấm lại nút Đăng nhập nhanh
+                    val alreadyOnQuickScreen = AccessibilityNodeExt.findNodeByTextOptions(roots, quickScreenPattern) != null
+                    if (!alreadyOnQuickScreen) {
+                        BotRepository.logInfo("Thử bấm 'Đăng nhập nhanh' (lần $attempt/$maxAttempts)...")
+                        val quickBtn = AccessibilityNodeExt.findNodeByTextOptions(roots, quickBtnPattern)
+                        if (quickBtn != null) {
+                            AccessibilityNodeExt.performNodeClick(service, quickBtn)
+                        } else {
+                            val dm = context.resources.displayMetrics
+                            val yPct = yFallbacks[(attempt - 1) % yFallbacks.size]
+                            val tapX = (dm.widthPixels * 0.5).toInt()
+                            val tapY = (dm.heightPixels * yPct).toInt()
+                            BotRepository.logInfo("Chạm tọa độ ($tapX, $tapY) cho 'Đăng nhập nhanh' (lần $attempt)...")
+                            AccessibilityNodeExt.dispatchTap(service, tapX, tapY)
+                        }
+                    }
+
+                    // 3. Chờ tối đa 3s sau mỗi lần bấm để kiểm tra xem mã đã hiện chưa
+                    val checkDeadline = System.currentTimeMillis() + 3000L
+                    while (coroutineContext.isActive && System.currentTimeMillis() < checkDeadline) {
+                        val checkRoots = AccessibilityNodeExt.collectSearchRoots(service)
+                        val code = AccessibilityNodeExt.findQuickSignInCode(checkRoots)
+                        if (!code.isNullOrBlank()) {
+                            savedQuickCode = code
+                            runCatching {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("quick_code", code))
+                            }
+                            BotRepository.logSuccess("Đã lấy được mã Quick Sign-In: $code")
+                            return true
+                        }
+                        delay(350L)
+                    }
                 }
+                BotRepository.logWarn("Không đọc được mã Quick Sign-In sau $maxAttempts lần thử bấm.")
                 false
             }
 

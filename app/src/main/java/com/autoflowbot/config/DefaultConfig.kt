@@ -5,7 +5,7 @@ package com.autoflowbot.config
  * Chỉnh sửa các hằng số tại đây trước khi build APK để cài sang máy mới chạy ngay.
  */
 object DefaultConfig {
-    const val DEFAULT_CONFIG_VERSION: Int = 9
+    const val DEFAULT_CONFIG_VERSION: Int = 10
 
     const val DEFAULT_REMOTE_CONFIG_URL: String =
         "https://raw.githubusercontent.com/orion67neo/Arceus/main/bot-config.json"
@@ -53,9 +53,7 @@ object DefaultConfig {
           { "action": "wait", "ms": 2500 },
           { "action": "click_text", "value": "Đăng nhập|Log In|Sign In", "timeout_ms": 4000, "x_pct": 0.5, "y_pct": 0.865 },
           { "action": "wait", "ms": 1500 },
-          { "action": "click_text", "value": "Đăng nhập nhanh|Quick Sign-in|Quick Sign In", "timeout_ms": 10000 },
-          { "action": "wait", "ms": 1500 },
-          { "action": "read_quick_code", "timeout_ms": 10000 },
+          { "action": "read_quick_code", "timeout_ms": 30000 },
           { "action": "launch_app", "value": "com.android.chrome" },
           { "action": "wait", "ms": 1500 },
           { "action": "input_text", "value": "{{quick_code}}", "hint": "Enter code|Nhập mã", "timeout_ms": 10000 },
