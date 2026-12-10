@@ -672,7 +672,13 @@ object BotEngine {
             if (ok) {
                 BotRepository.logSuccess("[$stepNum/$total] Hoàn thành: $desc")
             } else {
-                BotRepository.logWarn("[$stepNum/$total] Không tìm thấy phần tử hoặc thao tác thất bại: $desc")
+                val isCritical = (step is BotStep.ClickText && step.required) ||
+                    step is BotStep.EnsureWebLogin ||
+                    step is BotStep.ReadQuickCode
+                if (isCritical) {
+                    throw IllegalStateException("Bước $stepNum/$total chưa hoàn thành ($desc) — dừng để tránh chạy sai bước tiếp theo.")
+                }
+                BotRepository.logWarn("[$stepNum/$total] Không tìm thấy phần tử (bước tùy chọn): $desc")
             }
 
             if (idx < steps.lastIndex && step !is BotStep.Wait && defaultDelayMs > 0) {
@@ -787,10 +793,18 @@ object BotEngine {
             }
 
             is BotStep.ClickText -> {
+                val expect = step.expectText
+                if (expect != null && verifyTextPresent(service, expect, waitMs = 350L)) {
+                    BotRepository.logSuccess("Đã ở sẵn màn hình '${expect}', bỏ qua bấm '${step.value}'.")
+                    return true
+                }
+
                 val deadline = System.currentTimeMillis() + step.timeoutMs
                 var pollCount = 0
                 while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
                     pollCount++
+                    var clicked = false
+
                     val roots = AccessibilityNodeExt.collectSearchRoots(service)
                     val node = AccessibilityNodeExt.findNodeByTextOptions(
                         roots = roots,
@@ -800,30 +814,40 @@ object BotEngine {
                         AccessibilityNodeExt.findNodeByViewId(roots = roots, viewId = id)
                     }
                     if (node != null && AccessibilityNodeExt.performNodeClick(service, node)) {
-                        return true
+                        clicked = true
                     }
 
                     // Nếu Accessibility không thấy (ví dụ màn hình SurfaceView của Roblox), quét toàn màn hình bằng OCR
-                    if (ScreenOcrHelper.isSupported() && pollCount % 3 == 0) {
+                    if (!clicked && ScreenOcrHelper.isSupported() && (pollCount == 1 || pollCount % 3 == 0)) {
                         val ocrRect = ScreenOcrHelper.findTextRectOnScreen(service, step.value, step.index)
                         if (ocrRect != null) {
                             BotRepository.logInfo(
                                 "OCR thấy '${step.value}' tại (${ocrRect.centerX()}, ${ocrRect.centerY()}), đang bấm..."
                             )
-                            if (AccessibilityNodeExt.dispatchTap(service, ocrRect.centerX(), ocrRect.centerY())) {
-                                return true
-                            }
+                            clicked = AccessibilityNodeExt.dispatchTap(service, ocrRect.centerX(), ocrRect.centerY())
                         }
                     }
-                    delay(300L)
-                }
-                if (step.fallbackXPct != null && step.fallbackYPct != null) {
-                    val (screenW, screenH) = AccessibilityNodeExt.realScreenSize(context)
-                    val tapX = (screenW * step.fallbackXPct).toInt()
-                    val tapY = (screenH * step.fallbackYPct).toInt()
-                    val tapped = AccessibilityNodeExt.dispatchTap(service, tapX, tapY)
-                    BotRepository.logInfo("Fallback chạm ($tapX, $tapY / màn ${screenW}x${screenH}) cho '${step.value}' -> ${if (tapped) "OK" else "bị hủy"}")
-                    return tapped
+
+                    // Nếu vẫn chưa bấm được và có tọa độ fallback (sau 3 lần quét)
+                    if (!clicked && pollCount % 4 == 0 && step.fallbackXPct != null && step.fallbackYPct != null) {
+                        val (screenW, screenH) = AccessibilityNodeExt.realScreenSize(context)
+                        val tapX = (screenW * step.fallbackXPct).toInt()
+                        val tapY = (screenH * step.fallbackYPct).toInt()
+                        clicked = AccessibilityNodeExt.dispatchTap(service, tapX, tapY)
+                        BotRepository.logInfo("Fallback chạm ($tapX, $tapY / màn ${screenW}x${screenH}) cho '${step.value}' -> ${if (clicked) "OK" else "bị hủy"}")
+                    }
+
+                    if (clicked) {
+                        if (expect == null) {
+                            return true
+                        }
+                        if (verifyTextPresent(service, expect, waitMs = 3500L)) {
+                            BotRepository.logSuccess("Xác nhận thành công: đã xuất hiện '$expect'.")
+                            return true
+                        }
+                        BotRepository.logWarn("Đã bấm '${step.value}' nhưng chưa thấy '$expect', thử bấm lại...")
+                    }
+                    delay(350L)
                 }
                 false
             }
@@ -1004,6 +1028,29 @@ object BotEngine {
                 ensureWebLoginLoop(service, config, step.maxAttempts)
             }
         }
+    }
+
+    private suspend fun verifyTextPresent(
+        service: AccessibilityService,
+        pattern: String,
+        waitMs: Long
+    ): Boolean {
+        val deadline = System.currentTimeMillis() + waitMs
+        var iter = 0
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            iter++
+            val roots = AccessibilityNodeExt.collectSearchRoots(service)
+            if (AccessibilityNodeExt.findNodeByTextOptions(roots, pattern) != null) {
+                return true
+            }
+            if (ScreenOcrHelper.isSupported() && (iter == 1 || iter % 3 == 0)) {
+                if (ScreenOcrHelper.findTextRectOnScreen(service, pattern) != null) {
+                    return true
+                }
+            }
+            delay(350L)
+        }
+        return false
     }
 
     private suspend fun ensureWebLoginLoop(

@@ -5,7 +5,7 @@ package com.autoflowbot.config
  * Chỉnh sửa các hằng số tại đây trước khi build APK để cài sang máy mới chạy ngay.
  */
 object DefaultConfig {
-    const val DEFAULT_CONFIG_VERSION: Int = 18
+    const val DEFAULT_CONFIG_VERSION: Int = 19
 
     const val DEFAULT_REMOTE_CONFIG_URL: String =
         "https://raw.githubusercontent.com/orion67neo/Arceus/main/bot-config.json"
@@ -38,21 +38,21 @@ object DefaultConfig {
           { "action": "click_text", "value": "Cho phép|Allow", "timeout_ms": 6000 },
           { "action": "wait", "ms": 4000 },
           { "action": "open_url", "value": "https://www.roblox.com/vi", "target_id": "com.android.chrome" },
-          { "action": "click_text", "value": "Tiếp tục trong trình duyệt|Continue in browser", "timeout_ms": 30000 },
+          { "action": "click_text", "value": "Tiếp tục trong trình duyệt|Continue in browser", "expect_text": "Đăng nhập vào Roblox|Login to Roblox|Mật khẩu|Password|Home|Trang chủ|Finish Account Set Up", "timeout_ms": 30000 },
           { "action": "ensure_web_login", "index": 10 },
-          { "action": "click_text", "value": "Settings|Cài đặt", "target_id": "nav-settings", "timeout_ms": 30000 },
-          { "action": "click_text", "value": "Quick Sign In|Quick Sign-in|Đăng nhập nhanh", "timeout_ms": 20000 },
+          { "action": "click_text", "value": "Settings|Cài đặt", "target_id": "nav-settings", "expect_text": "Quick Sign In|Quick Sign-in|Đăng nhập nhanh|Logout", "timeout_ms": 30000 },
+          { "action": "click_text", "value": "Quick Sign In|Quick Sign-in|Đăng nhập nhanh", "expect_text": "Enter code|Sign in on another device|Nhập mã", "timeout_ms": 20000 },
           { "action": "wait", "ms": 1000 },
           { "action": "home" },
           { "action": "launch_app", "value": "com.roblox.client" },
           { "action": "wait", "ms": 2000 },
-          { "action": "click_text", "value": "Đăng nhập|Log In|Sign In", "timeout_ms": 4000, "x_pct": 0.5, "y_pct": 0.865 },
+          { "action": "click_text", "value": "Đăng nhập|Log In|Sign In", "expect_text": "Đăng nhập nhanh|Quick Sign-in|Quick Sign In|Tiếp theo|HOẶC", "timeout_ms": 20000, "x_pct": 0.5, "y_pct": 0.865 },
           { "action": "wait", "ms": 1200 },
           { "action": "read_quick_code", "timeout_ms": 30000 },
           { "action": "launch_app", "value": "com.android.chrome" },
           { "action": "input_text", "value": "{{quick_code}}", "hint": "Enter code|Nhập mã", "timeout_ms": 25000 },
-          { "action": "click_text", "value": "Continue|Tiếp tục", "timeout_ms": 20000 },
-          { "action": "click_text", "value": "Confirm|Xác nhận", "timeout_ms": 20000 },
+          { "action": "click_text", "value": "Continue|Tiếp tục", "expect_text": "Confirm|Xác nhận", "timeout_ms": 20000 },
+          { "action": "click_text", "value": "Confirm|Xác nhận", "expect_text": "OK|Đồng ý", "timeout_ms": 20000 },
           { "action": "click_text", "value": "OK|Đồng ý", "timeout_ms": 20000 }
         ]
     """.trimIndent()

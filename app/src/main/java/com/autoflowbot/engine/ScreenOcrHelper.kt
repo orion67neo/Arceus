@@ -82,12 +82,12 @@ object ScreenOcrHelper {
             val bmp = bitmap ?: return@withLock emptyList()
             try {
                 val visionText = recognizeText(bmp) ?: return@withLock emptyList()
-                val overlayRect = FloatingLogOverlayManager.activeOverlayBounds
+                val overlayRect = FloatingLogOverlayManager.currentOverlayRectOnScreen()
                 val results = mutableListOf<OcrLineBox>()
                 for (block in visionText.textBlocks) {
                     for (line in block.lines) {
                         val box = line.boundingBox ?: continue
-                        if (overlayRect != null && overlayRect.contains(box.centerX(), box.centerY())) {
+                        if (overlayRect != null && Rect.intersects(overlayRect, box)) {
                             continue
                         }
                         val raw = line.text.trim()

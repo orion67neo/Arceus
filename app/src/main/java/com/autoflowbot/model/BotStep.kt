@@ -22,7 +22,9 @@ data class BotStepDto(
     val x: Int? = null,
     val y: Int? = null,
     @SerialName("x_pct") val xPct: Double? = null,
-    @SerialName("y_pct") val yPct: Double? = null
+    @SerialName("y_pct") val yPct: Double? = null,
+    @SerialName("expect_text") val expectText: String? = null,
+    val required: Boolean? = null
 )
 
 @Serializable
@@ -47,7 +49,9 @@ sealed interface BotStep {
         val index: Int = 0,
         val targetId: String? = null,
         val fallbackXPct: Double? = null,
-        val fallbackYPct: Double? = null
+        val fallbackYPct: Double? = null,
+        val expectText: String? = null,
+        val required: Boolean = false
     ) : BotStep {
         override val actionName: String = "click_text"
     }
@@ -181,13 +185,17 @@ object BotSchemaParser {
                 val timeout = (dto.timeoutMs ?: BotStep.DEFAULT_ACTION_TIMEOUT_MS).coerceAtLeast(300L)
                 val index = dto.index ?: 0
                 val targetId = dto.targetId?.trim()?.takeIf { it.isNotEmpty() }
+                val expectText = dto.expectText?.trim()?.takeIf { it.isNotEmpty() }
+                val required = dto.required ?: (expectText != null)
                 BotStep.ClickText(
                     value = value,
                     timeoutMs = timeout,
                     index = index,
                     targetId = targetId,
                     fallbackXPct = dto.xPct,
-                    fallbackYPct = dto.yPct
+                    fallbackYPct = dto.yPct,
+                    expectText = expectText,
+                    required = required
                 )
             }
 

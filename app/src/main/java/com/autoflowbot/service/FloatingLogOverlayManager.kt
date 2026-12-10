@@ -289,20 +289,21 @@ class FloatingLogOverlayManager(private val context: Context) {
 
         runCatching {
             windowManager.addView(root, params)
-            rootView = root
-            layoutParams = params
-            bodyContainer = body
-            statusDotView = dot
-            titleTextView = title
-            stepTextView = stepText
-            logScrollView = scroll
-            logTextView = logTv
-            collapseButton = btnCollapse
-            pauseButton = btnPause
-            stopButton = btnStop
-            isAdded = true
-            applyCollapsedUi()
-            root.post { updateOverlayBounds(root, params) }
+        rootView = root
+        layoutParams = params
+        bodyContainer = body
+        statusDotView = dot
+        titleTextView = title
+        stepTextView = stepText
+        logScrollView = scroll
+        logTextView = logTv
+        collapseButton = btnCollapse
+        pauseButton = btnPause
+        stopButton = btnStop
+        isAdded = true
+        activeOverlayView = root
+        applyCollapsedUi()
+        root.post { updateOverlayBounds(root, params) }
         }.onFailure { err ->
             BotRepository.logWarn("Không thể mở cửa sổ nổi PiP: ${err.message}")
         }
@@ -387,19 +388,39 @@ class FloatingLogOverlayManager(private val context: Context) {
         pauseButton = null
         stopButton = null
         isAdded = false
+        activeOverlayView = null
         activeOverlayBounds = null
     }
 
     private fun updateOverlayBounds(view: View, params: WindowManager.LayoutParams) {
-        val w = if (view.width > 0) view.width else dp(280)
-        val h = if (view.height > 0) view.height else dp(200)
-        activeOverlayBounds = Rect(params.x, params.y, params.x + w, params.y + h)
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        val w = if (view.width > 0) view.width else dp(290)
+        val h = if (view.height > 0) view.height else dp(240)
+        val left = if (loc[0] > 0 || loc[1] > 0) loc[0] else params.x
+        val top = if (loc[0] > 0 || loc[1] > 0) loc[1] else params.y
+        activeOverlayBounds = Rect(left - 24, top - 24, left + w + 24, top + h + 24)
     }
 
     companion object {
         @Volatile
+        private var activeOverlayView: View? = null
+
+        @Volatile
         var activeOverlayBounds: Rect? = null
             private set
+
+        fun currentOverlayRectOnScreen(): Rect? {
+            val view = activeOverlayView
+            if (view != null && view.isAttachedToWindow && view.width > 0 && view.height > 0) {
+                val loc = IntArray(2)
+                view.getLocationOnScreen(loc)
+                val rect = Rect(loc[0] - 24, loc[1] - 24, loc[0] + view.width + 24, loc[1] + view.height + 24)
+                activeOverlayBounds = rect
+                return rect
+            }
+            return activeOverlayBounds
+        }
     }
 
     private fun dp(value: Int): Int {
