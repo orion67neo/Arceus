@@ -162,22 +162,48 @@ object ScreenOcrHelper {
             line.normalized.contains("tuy chon 2") || line.normalized.contains("option 2")
         }
         val option2Bottom = option2?.bounds?.bottom ?: Int.MIN_VALUE
-        val codeRegex = Regex("^[A-Z0-9]{6}$")
+        val exactSixRegex = Regex("^[A-Z0-9]{6}$")
+        val nearSixRegex = Regex("^[A-Z0-9]{6,8}$")
 
-        val belowCandidates = mutableListOf<String>()
-        val anyCandidates = mutableListOf<String>()
+        val exactBelow = mutableListOf<String>()
+        val nearBelow = mutableListOf<String>()
+        val exactAny = mutableListOf<String>()
 
         for (line in lines) {
             val compact = line.text.replace("\\s+".toRegex(), "").uppercase()
-            if (codeRegex.matches(compact)) {
+            if (exactSixRegex.matches(compact)) {
                 if (line.bounds.top >= option2Bottom) {
-                    belowCandidates.add(compact)
+                    exactBelow.add(compact)
                 } else {
-                    anyCandidates.add(compact)
+                    exactAny.add(compact)
                 }
+            } else if (option2 != null && line.bounds.top >= option2Bottom && nearSixRegex.matches(compact)) {
+                nearBelow.add(compact)
             }
         }
-        return belowCandidates.firstOrNull() ?: anyCandidates.firstOrNull()
+
+        exactBelow.firstOrNull()?.let { return it }
+
+        // Sửa lỗi OCR tách nhầm chữ W/M in đậm (vd: W -> WV/VW/VV, M -> RN) khi độ dài 7-8 ký tự ngay dưới Tùy Chọn 2
+        for (raw in nearBelow) {
+            val repaired = repairBoldOcrCode(raw)
+            if (exactSixRegex.matches(repaired)) {
+                return repaired
+            }
+        }
+
+        return exactAny.firstOrNull() ?: nearBelow.firstOrNull()?.take(6)
+    }
+
+    private fun repairBoldOcrCode(raw: String): String {
+        var code = raw
+        val replacements = listOf("WV" to "W", "VW" to "W", "VV" to "W", "RN" to "M")
+        for ((bad, good) in replacements) {
+            while (code.length > 6 && code.contains(bad)) {
+                code = code.replaceFirst(bad, good)
+            }
+        }
+        return code
     }
 
     private fun logShotErrorOnce(code: Int) {
