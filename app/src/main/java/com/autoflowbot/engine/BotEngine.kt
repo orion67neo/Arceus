@@ -673,6 +673,7 @@ object BotEngine {
                 BotRepository.logSuccess("[$stepNum/$total] Hoàn thành: $desc")
             } else {
                 val isCritical = (step is BotStep.ClickText && step.required) ||
+                    step is BotStep.InputText ||
                     step is BotStep.EnsureWebLogin ||
                     step is BotStep.ReadQuickCode
                 if (isCritical) {
@@ -886,6 +887,10 @@ object BotEngine {
             }
 
             is BotStep.InputText -> {
+                if (step.value.contains("{{quick_code}}") && savedQuickCode.isBlank()) {
+                    BotRepository.logError("Chưa có mã Quick Sign-In để điền vào ô nhập.")
+                    return false
+                }
                 val resolvedText = step.value
                     .replace("{{username}}", config.accountUsername)
                     .replace("{{password}}", config.accountPassword)
@@ -942,7 +947,7 @@ object BotEngine {
 
             is BotStep.ReadQuickCode -> {
                 val maxAttempts = 12
-                val yFallbacks = listOf(0.75, 0.72, 0.78)
+                val yFallbacks = listOf(0.75, 0.93, 0.72, 0.78)
                 val quickBtnPattern = "Đăng nhập nhanh|Quick Sign-in|Quick Sign In|Use Another Device"
                 val quickScreenPattern = "Tùy Chọn 1|Tùy Chọn 2|Option 1|Option 2"
 

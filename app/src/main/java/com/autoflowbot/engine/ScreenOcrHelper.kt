@@ -58,7 +58,7 @@ object ScreenOcrHelper {
                     delay(350L)
                 }
                 bitmap = MediaProjectionCapture.captureBitmap()
-                if (bitmap == null && resized) {
+                if (bitmap == null) {
                     delay(350L)
                     bitmap = MediaProjectionCapture.captureBitmap()
                 }
@@ -136,11 +136,26 @@ object ScreenOcrHelper {
             .filter { it.isNotEmpty() }
         if (options.isEmpty()) return null
 
-        val exactMatches = lines.filter { line ->
+        // Bỏ qua các dòng dạng URL trên thanh địa chỉ trình duyệt (vd: roblox.com/crossdevicelogin/ConfirmCode)
+        val contentLines = lines.filterNot { line ->
+            val n = line.normalized
+            n.contains("http://") ||
+                n.contains("https://") ||
+                n.contains(".com/") ||
+                n.contains("roblox.com")
+        }
+
+        val exactMatches = contentLines.filter { line ->
             options.any { opt -> line.normalized == opt }
         }
-        val containsMatches = lines.filter { line ->
-            options.any { opt -> line.normalized.contains(opt) }
+        val containsMatches = contentLines.filter { line ->
+            options.any { opt ->
+                if (opt.length <= 3) {
+                    Regex("\\b${Regex.escape(opt)}\\b").containsMatchIn(line.normalized)
+                } else {
+                    line.normalized.contains(opt)
+                }
+            }
         }
 
         val combined = if (exactMatches.isNotEmpty()) exactMatches else containsMatches

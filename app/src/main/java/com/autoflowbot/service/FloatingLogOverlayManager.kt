@@ -415,11 +415,15 @@ class FloatingLogOverlayManager(private val context: Context) {
         fun currentOverlayRectOnScreen(): Rect? {
             val view = activeOverlayView
             if (view != null && view.isAttachedToWindow && view.width > 0 && view.height > 0) {
-                val loc = IntArray(2)
-                view.getLocationOnScreen(loc)
-                val rect = Rect(loc[0] - 24, loc[1] - 24, loc[0] + view.width + 24, loc[1] + view.height + 24)
-                activeOverlayBounds = rect
-                return rect
+                val rect = runCatching {
+                    val loc = IntArray(2)
+                    view.getLocationOnScreen(loc)
+                    Rect(loc[0] - 24, loc[1] - 24, loc[0] + view.width + 24, loc[1] + view.height + 24)
+                }.getOrNull()
+                if (rect != null) {
+                    activeOverlayBounds = rect
+                    return rect
+                }
             }
             return activeOverlayBounds
         }
