@@ -306,11 +306,25 @@ object AccessibilityNodeExt {
         return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
+    fun realScreenSize(context: android.content.Context): Pair<Int, Int> {
+        val wm = context.getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val b = wm.maximumWindowMetrics.bounds
+            b.width() to b.height()
+        } else {
+            val p = android.graphics.Point()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealSize(p)
+            p.x to p.y
+        }
+    }
+
     suspend fun dispatchTap(service: AccessibilityService, x: Int, y: Int): Boolean {
         val path = Path().apply {
             moveTo(x.toFloat(), y.toFloat())
+            lineTo(x.toFloat() + 0.5f, y.toFloat() + 0.5f)
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 70L)
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 100L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         return dispatchGestureSuspend(service, gesture)
     }

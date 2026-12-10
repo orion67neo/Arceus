@@ -818,11 +818,12 @@ object BotEngine {
                     delay(300L)
                 }
                 if (step.fallbackXPct != null && step.fallbackYPct != null) {
-                    val dm = context.resources.displayMetrics
-                    val tapX = (dm.widthPixels * step.fallbackXPct).toInt()
-                    val tapY = (dm.heightPixels * step.fallbackYPct).toInt()
-                    BotRepository.logInfo("Fallback chạm tọa độ ($tapX, $tapY) cho '${step.value}'.")
-                    return AccessibilityNodeExt.dispatchTap(service, tapX, tapY)
+                    val (screenW, screenH) = AccessibilityNodeExt.realScreenSize(context)
+                    val tapX = (screenW * step.fallbackXPct).toInt()
+                    val tapY = (screenH * step.fallbackYPct).toInt()
+                    val tapped = AccessibilityNodeExt.dispatchTap(service, tapX, tapY)
+                    BotRepository.logInfo("Fallback chạm ($tapX, $tapY / màn ${screenW}x${screenH}) cho '${step.value}' -> ${if (tapped) "OK" else "bị hủy"}")
+                    return tapped
                 }
                 false
             }
@@ -929,6 +930,9 @@ object BotEngine {
                     } else {
                         emptyList()
                     }
+                    if (attempt == 1 || attempt % 4 == 0) {
+                        BotRepository.logInfo("OCR (lần $attempt): ${ScreenOcrHelper.describeLines(ocrLines)}")
+                    }
 
                     // 1. Kiểm tra nếu đã thấy mã 6 ký tự (qua Accessibility hoặc OCR toàn màn hình)
                     val codeNow = AccessibilityNodeExt.findQuickSignInCode(roots)
@@ -963,12 +967,12 @@ object BotEngine {
                                 AccessibilityNodeExt.dispatchTap(service, ocrQuickRect.centerX(), ocrQuickRect.centerY())
                             }
                             else -> {
-                                val dm = context.resources.displayMetrics
+                                val (screenW, screenH) = AccessibilityNodeExt.realScreenSize(context)
                                 val yPct = yFallbacks[(attempt - 1) % yFallbacks.size]
-                                val tapX = (dm.widthPixels * 0.5).toInt()
-                                val tapY = (dm.heightPixels * yPct).toInt()
-                                BotRepository.logInfo("Fallback chạm ($tapX, $tapY) cho 'Đăng nhập nhanh' (lần $attempt)...")
-                                AccessibilityNodeExt.dispatchTap(service, tapX, tapY)
+                                val tapX = (screenW * 0.5).toInt()
+                                val tapY = (screenH * yPct).toInt()
+                                val tapped = AccessibilityNodeExt.dispatchTap(service, tapX, tapY)
+                                BotRepository.logInfo("Fallback chạm ($tapX, $tapY / màn ${screenW}x${screenH}) cho 'Đăng nhập nhanh' (lần $attempt) -> ${if (tapped) "OK" else "bị hủy"}")
                             }
                         }
                     }

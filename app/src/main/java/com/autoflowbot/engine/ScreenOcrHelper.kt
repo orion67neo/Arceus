@@ -6,12 +6,16 @@ import android.graphics.Rect
 import android.os.Build
 import android.view.Display
 import androidx.annotation.RequiresApi
+import com.autoflowbot.data.BotRepository
 import com.autoflowbot.service.FloatingLogOverlayManager
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.Normalizer
 import kotlin.coroutines.resume
 
@@ -23,40 +27,75 @@ data class OcrLineBox(
 
 object ScreenOcrHelper {
 
+    private const val MIN_SHOT_INTERVAL_MS = 700L
+
     private val recognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }
+
+    private val shotMutex = Mutex()
+
+    @Volatile
+    private var lastShotAtMs = 0L
+
+    @Volatile
+    private var lastLoggedError = Int.MIN_VALUE
+
+    private class ShotResult(val bitmap: Bitmap?, val errorCode: Int)
 
     fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
     suspend fun scanScreenLines(service: AccessibilityService): List<OcrLineBox> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
-        val bitmap = captureScreenshotBitmap(service) ?: return emptyList()
-        return try {
-            val visionText = recognizeText(bitmap) ?: return emptyList()
-            val overlayRect = FloatingLogOverlayManager.activeOverlayBounds
-            val results = mutableListOf<OcrLineBox>()
-            for (block in visionText.textBlocks) {
-                for (line in block.lines) {
-                    val box = line.boundingBox ?: continue
-                    if (overlayRect != null && overlayRect.contains(box.centerX(), box.centerY())) {
-                        continue
-                    }
-                    val raw = line.text.trim()
-                    if (raw.isNotEmpty()) {
-                        results.add(
-                            OcrLineBox(
-                                text = raw,
-                                normalized = normalizeText(raw),
-                                bounds = Rect(box)
+
+        return shotMutex.withLock {
+            var bitmap: Bitmap? = null
+            for (attempt in 1..4) {
+                val wait = MIN_SHOT_INTERVAL_MS - (System.currentTimeMillis() - lastShotAtMs)
+                if (wait > 0) delay(wait)
+                lastShotAtMs = System.currentTimeMillis()
+
+                val shot = captureScreenshot(service)
+                if (shot.bitmap != null) {
+                    bitmap = shot.bitmap
+                    lastLoggedError = Int.MIN_VALUE
+                    break
+                }
+                if (shot.errorCode == 3) {
+                    // Gọi chụp quá nhanh -> chờ rồi thử lại
+                    continue
+                }
+                logShotErrorOnce(shot.errorCode)
+                break
+            }
+
+            val bmp = bitmap ?: return@withLock emptyList()
+            try {
+                val visionText = recognizeText(bmp) ?: return@withLock emptyList()
+                val overlayRect = FloatingLogOverlayManager.activeOverlayBounds
+                val results = mutableListOf<OcrLineBox>()
+                for (block in visionText.textBlocks) {
+                    for (line in block.lines) {
+                        val box = line.boundingBox ?: continue
+                        if (overlayRect != null && overlayRect.contains(box.centerX(), box.centerY())) {
+                            continue
+                        }
+                        val raw = line.text.trim()
+                        if (raw.isNotEmpty()) {
+                            results.add(
+                                OcrLineBox(
+                                    text = raw,
+                                    normalized = normalizeText(raw),
+                                    bounds = Rect(box)
+                                )
                             )
-                        )
+                        }
                     }
                 }
+                results
+            } finally {
+                if (!bmp.isRecycled) bmp.recycle()
             }
-            results
-        } finally {
-            if (!bitmap.isRecycled) bitmap.recycle()
         }
     }
 
@@ -95,6 +134,11 @@ object ScreenOcrHelper {
         return picked?.bounds
     }
 
+    fun describeLines(lines: List<OcrLineBox>, max: Int = 8): String {
+        if (lines.isEmpty()) return "(không đọc được chữ nào)"
+        return lines.take(max).joinToString(" | ") { it.text }
+    }
+
     fun findQuickCodeInLines(lines: List<OcrLineBox>): String? {
         val option2 = lines.firstOrNull { line ->
             line.normalized.contains("tuy chon 2") || line.normalized.contains("option 2")
@@ -118,6 +162,21 @@ object ScreenOcrHelper {
         return belowCandidates.firstOrNull() ?: anyCandidates.firstOrNull()
     }
 
+    private fun logShotErrorOnce(code: Int) {
+        if (code == lastLoggedError) return
+        lastLoggedError = code
+        val reason = when (code) {
+            1 -> "lỗi nội bộ Android"
+            2 -> "dịch vụ Trợ năng chưa có quyền chụp màn hình — hãy TẮT rồi BẬT lại AutoFlowBot trong Cài đặt Trợ năng sau khi cập nhật APK"
+            4 -> "màn hình không hợp lệ"
+            5 -> "cửa sổ không hợp lệ"
+            6 -> "ứng dụng đang chặn chụp màn hình (FLAG_SECURE)"
+            -1 -> "bị từ chối quyền chụp màn hình — hãy TẮT rồi BẬT lại AutoFlowBot trong Cài đặt Trợ năng"
+            else -> "mã lỗi $code"
+        }
+        BotRepository.logWarn("OCR không chụp được màn hình: $reason")
+    }
+
     private fun normalizeText(input: String): String {
         val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
         return decomposed
@@ -130,9 +189,9 @@ object ScreenOcrHelper {
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private suspend fun captureScreenshotBitmap(service: AccessibilityService): Bitmap? =
+    private suspend fun captureScreenshot(service: AccessibilityService): ShotResult =
         suspendCancellableCoroutine { cont ->
-            runCatching {
+            try {
                 service.takeScreenshot(
                     Display.DEFAULT_DISPLAY,
                     service.mainExecutor,
@@ -149,16 +208,16 @@ object ScreenOcrHelper {
                             } finally {
                                 runCatching { buffer.close() }
                             }
-                            if (cont.isActive) cont.resume(bitmap)
+                            if (cont.isActive) cont.resume(ShotResult(bitmap, if (bitmap == null) 1 else 0))
                         }
 
                         override fun onFailure(errorCode: Int) {
-                            if (cont.isActive) cont.resume(null)
+                            if (cont.isActive) cont.resume(ShotResult(null, errorCode))
                         }
                     }
                 )
-            }.onFailure {
-                if (cont.isActive) cont.resume(null)
+            } catch (_: Throwable) {
+                if (cont.isActive) cont.resume(ShotResult(null, -1))
             }
         }
 
