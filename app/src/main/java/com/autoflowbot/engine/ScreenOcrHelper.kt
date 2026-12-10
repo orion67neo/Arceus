@@ -137,25 +137,13 @@ object ScreenOcrHelper {
         if (options.isEmpty()) return null
 
         // Bỏ qua các dòng dạng URL trên thanh địa chỉ trình duyệt (vd: roblox.com/crossdevicelogin/ConfirmCode)
-        val contentLines = lines.filterNot { line ->
-            val n = line.normalized
-            n.contains("http://") ||
-                n.contains("https://") ||
-                n.contains(".com/") ||
-                n.contains("roblox.com")
-        }
+        val contentLines = lines.filterNot { isUrlLine(it.normalized) }
 
         val exactMatches = contentLines.filter { line ->
             options.any { opt -> line.normalized == opt }
         }
         val containsMatches = contentLines.filter { line ->
-            options.any { opt ->
-                if (opt.length <= 3) {
-                    Regex("\\b${Regex.escape(opt)}\\b").containsMatchIn(line.normalized)
-                } else {
-                    line.normalized.contains(opt)
-                }
-            }
+            options.any { opt -> matchesOption(line.normalized, opt) }
         }
 
         val combined = if (exactMatches.isNotEmpty()) exactMatches else containsMatches
@@ -209,7 +197,22 @@ object ScreenOcrHelper {
         return nearBelow.firstOrNull()?.take(6)
     }
 
-    private fun repairBoldOcrCode(raw: String): String {
+    internal fun isUrlLine(normalized: String): Boolean {
+        return normalized.contains("http://") ||
+            normalized.contains("https://") ||
+            normalized.contains(".com/") ||
+            normalized.contains("roblox.com")
+    }
+
+    internal fun matchesOption(normalizedLine: String, normalizedOpt: String): Boolean {
+        return if (normalizedOpt.length <= 3) {
+            Regex("\\b${Regex.escape(normalizedOpt)}\\b").containsMatchIn(normalizedLine)
+        } else {
+            normalizedLine.contains(normalizedOpt)
+        }
+    }
+
+    internal fun repairBoldOcrCode(raw: String): String {
         var code = raw
         val replacements = listOf("WV" to "W", "VW" to "W", "VV" to "W", "RN" to "M")
         for ((bad, good) in replacements) {
@@ -236,7 +239,7 @@ object ScreenOcrHelper {
         BotRepository.logWarn("OCR không chụp được màn hình: $reason")
     }
 
-    private fun normalizeText(input: String): String {
+    internal fun normalizeText(input: String): String {
         val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
         return decomposed
             .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")

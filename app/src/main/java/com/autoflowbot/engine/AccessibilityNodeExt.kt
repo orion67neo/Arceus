@@ -85,9 +85,16 @@ object AccessibilityNodeExt {
                     exactMatches.add(node)
                 } else if (!exactOnly) {
                     val isContains = options.any { opt ->
-                        text.contains(opt, ignoreCase = true) ||
-                            desc.contains(opt, ignoreCase = true) ||
-                            hintText.contains(opt, ignoreCase = true)
+                        if (opt.length <= 3) {
+                            val wordRegex = Regex("\\b${Regex.escape(opt)}\\b", RegexOption.IGNORE_CASE)
+                            wordRegex.containsMatchIn(text) ||
+                                wordRegex.containsMatchIn(desc) ||
+                                wordRegex.containsMatchIn(hintText)
+                        } else {
+                            text.contains(opt, ignoreCase = true) ||
+                                desc.contains(opt, ignoreCase = true) ||
+                                hintText.contains(opt, ignoreCase = true)
+                        }
                     }
                     if (isContains) {
                         containsMatches.add(node)
