@@ -12,9 +12,11 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.autoflowbot.data.BotRepository
 import com.autoflowbot.installer.ApkInstallerHelper
 import com.autoflowbot.model.BotStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -47,18 +49,30 @@ object Stage2Runner {
     ) {
         BotRepository.logInfo("=== BẮT ĐẦU CHẶNG 2: Anime Adventures & BigFroot ===")
 
-        // Kiểm tra nhanh: nếu đang ở sẵn trong lobby Anime Adventures thì nhảy thẳng tới bước 9 (tìm logo Arceus)
+        // Kiểm tra nhanh: nếu đang ở sẵn trong lobby Anime Adventures, bảng NEO hoặc BigFroot thì nhảy thẳng tới bước tương ứng
         var enteredGameLobby = false
+        var bigFrootAlreadyOpen = false
         val initialService = requireService(serviceProvider)
         ApkInstallerHelper.launchTargetApp(initialService, ROBLOX_PACKAGE) ||
             ApkInstallerHelper.launchTargetApp(context, ROBLOX_PACKAGE)
         delay(1200L)
         val preLines = ScreenOcrHelper.scanScreenLines(initialService)
+        val preBigFrootCount = bigFrootKeywords.count { kw ->
+            preLines.any { line -> line.normalized == kw || line.normalized.contains(kw) }
+        }
         val preMenuCount = lobbyMenuKeywords.count { kw ->
             preLines.any { line -> line.normalized == kw || line.normalized.contains(kw) }
         }
-        if (preMenuCount >= 5) {
-            BotRepository.logSuccess("Phát hiện đang ở sẵn lobby Anime Adventures ($preMenuCount/8 mục), nhảy thẳng tới bước tìm logo Arceus!")
+        val preNeoOpen = ScreenOcrHelper.findTextRectInLines(
+            preLines,
+            "Arceus Hub|Best Scripts|Keyless|Search scripts|Script n"
+        ) != null
+        if (preBigFrootCount >= 3) {
+            BotRepository.logSuccess("Phát hiện bảng BigFroot đã mở sẵn, nhảy thẳng tới bước kéo tìm Settings!")
+            enteredGameLobby = true
+            bigFrootAlreadyOpen = true
+        } else if (preMenuCount >= 5 || preNeoOpen) {
+            BotRepository.logSuccess("Phát hiện đang ở sẵn lobby Anime Adventures / bảng NEO, nhảy thẳng tới bước 9!")
             enteredGameLobby = true
         }
 
@@ -103,33 +117,35 @@ object Stage2Runner {
             throw IllegalStateException("Không thể vào lobby game Anime Adventures sau $MAX_GAME_JOIN_RESTARTS lần thử.")
         }
 
-        // 9–12. Quét toàn màn hình tìm logo con ngựa trắng viền xanh (tuyệt đối không bấm lung tung) & xác nhận mở NEO
-        stageStep(9, "Quét tìm logo nổi Arceus (con ngựa trắng viền xanh) và mở", waitIfPaused)
-        findAndOpenArceusPanel(serviceProvider)
+        if (!bigFrootAlreadyOpen) {
+            // 9–12. Quét toàn màn hình tìm logo con ngựa trắng viền xanh (tuyệt đối không bấm lung tung) & xác nhận mở NEO
+            stageStep(9, "Quét tìm logo nổi Arceus (con ngựa trắng viền xanh) và mở", waitIfPaused)
+            findAndOpenArceusPanel(serviceProvider)
 
-        // 13. Chọn tab </> trên thanh công cụ trên cùng
-        stageStep(13, "Bấm tab </> mở trình soạn script", waitIfPaused)
-        openScriptEditorTab(context, serviceProvider)
+            // 13. Chọn tab </> trên thanh công cụ trên cùng
+            stageStep(13, "Bấm tab </> mở trình soạn script", waitIfPaused)
+            openScriptEditorTab(context, serviceProvider)
 
-        // 14. Điền loadstring BFLoader.lua
-        stageStep(14, "Điền script BFLoader.lua vào trình soạn thảo", waitIfPaused)
-        inputLoaderScript(context, serviceProvider)
+            // 14. Điền loadstring BFLoader.lua
+            stageStep(14, "Điền script BFLoader.lua vào trình soạn thảo", waitIfPaused)
+            inputLoaderScript(context, serviceProvider)
 
-        // 15. Bấm nút tam giác xanh lá bên trong đen
-        stageStep(15, "Bấm nút Play tam giác xanh lá", waitIfPaused)
-        clickGreenExecuteTriangle(context, serviceProvider)
+            // 15. Bấm nút tam giác xanh lá bên trong đen
+            stageStep(15, "Bấm nút Play tam giác xanh lá", waitIfPaused)
+            clickGreenExecuteTriangle(context, serviceProvider)
 
-        // 16. Bấm Confirm trên hộp thoại Execute
-        stageStep(16, "Bấm Confirm xác nhận chạy script", waitIfPaused)
-        clickExecuteConfirm(serviceProvider)
+            // 16. Bấm Confirm trên hộp thoại Execute
+            stageStep(16, "Bấm Confirm xác nhận chạy script", waitIfPaused)
+            clickExecuteConfirm(serviceProvider)
 
-        // 17. Bấm dấu X đỏ để đóng bảng NEO
-        stageStep(17, "Bấm dấu X đóng bảng công cụ NEO", waitIfPaused)
-        closeNeoPanel(context, serviceProvider)
+            // 17. Bấm dấu X đỏ để đóng bảng NEO
+            stageStep(17, "Bấm dấu X đóng bảng công cụ NEO", waitIfPaused)
+            closeNeoPanel(context, serviceProvider)
 
-        // 18. Chờ bảng đen pha cam BigFroot hiện đầy đủ
-        stageStep(18, "Đợi bảng BigFroot (đen/cam) hiện đầy đủ", waitIfPaused)
-        waitForBigFrootPanel(serviceProvider)
+            // 18. Chờ bảng đen pha cam BigFroot hiện đầy đủ
+            stageStep(18, "Đợi bảng BigFroot (đen/cam) hiện đầy đủ", waitIfPaused)
+            waitForBigFrootPanel(serviceProvider)
+        }
 
         // 19–20. Kéo thanh công cụ bên trái xuống tìm Settings và bấm
         stageStep(19, "Kéo thanh công cụ bên trái tìm & bấm Settings", waitIfPaused)
@@ -165,7 +181,9 @@ object Stage2Runner {
             ApkInstallerHelper.launchTargetApp(context, ROBLOX_PACKAGE)
 
         val lobbyPattern = "For you|Recommended For You|Add Friends|Home|Charts|Avatar|Trang chủ"
-        val deadline = System.currentTimeMillis() + 35_000L
+        val startMs = System.currentTimeMillis()
+        val deadline = startMs + 60_000L
+        var pressedBackCount = 0
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             val s = requireService(serviceProvider)
             val roots = AccessibilityNodeExt.collectSearchRoots(s)
@@ -179,6 +197,18 @@ object Stage2Runner {
                 BotRepository.logSuccess("OCR xác nhận đã vào sảnh chính Roblox.")
                 delay(1000L)
                 return
+            }
+            // Nếu Roblox đang mở nhưng kẹt ở trang con (ví dụ trang chi tiết game cũ), bấm Back tối đa 2 lần để về sảnh chính
+            val elapsed = System.currentTimeMillis() - startMs
+            if (elapsed > 15_000L && pressedBackCount < 2 &&
+                AccessibilityNodeExt.getActivePackageName(s) == ROBLOX_PACKAGE &&
+                ScreenOcrHelper.findTextRectInLines(lines, "Maturity|Description|Cancel|Try searching for") != null
+            ) {
+                pressedBackCount++
+                BotRepository.logInfo("Roblox đang ở trang con, bấm Back để quay về sảnh chính (lần $pressedBackCount)...")
+                s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                delay(1200L)
+                continue
             }
             delay(800L)
         }
@@ -203,12 +233,17 @@ object Stage2Runner {
                 return
             }
 
+            val (w, h) = AccessibilityNodeExt.realScreenSize(context)
             val searchBtn = AccessibilityNodeExt.findNodeByTextOptions(roots, "Search|Tìm kiếm")
-            if (searchBtn != null) {
-                AccessibilityNodeExt.performNodeClick(s, searchBtn)
+            val searchBtnInHeader = searchBtn?.let { node ->
+                val r = android.graphics.Rect()
+                node.getBoundsInScreen(r)
+                if (!r.isEmpty && r.centerY() < (h * 0.14f).toInt()) node else null
+            }
+            if (searchBtnInHeader != null) {
+                AccessibilityNodeExt.performNodeClick(s, searchBtnInHeader)
             } else {
                 // Vị trí kính lúp góc trên bên phải thanh header Roblox (cùng hàng ngang với logo ROBLOX)
-                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
                 val robloxHeader = linesNow.firstOrNull {
                     it.normalized.contains("roblox") && it.bounds.centerY() < (h * 0.15f).toInt()
                 }
@@ -397,12 +432,16 @@ object Stage2Runner {
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             }
 
-            delay(2500L)
-            val afterLines = ScreenOcrHelper.scanScreenLines(s)
-            val stillOnDetails = ScreenOcrHelper.findTextRectInLines(afterLines, detailsPattern) != null
-            if (!stillOnDetails) {
-                BotRepository.logSuccess("Đã bấm nút Play, game đang bắt đầu tải...")
-                return
+            // Chờ tối đa 5s xem trang chi tiết đã chuyển sang màn hình tải game chưa (tránh bấm đúp trên máy chậm)
+            val waitLeaveEnd = System.currentTimeMillis() + 5000L
+            while (coroutineContext.isActive && System.currentTimeMillis() < waitLeaveEnd) {
+                delay(600L)
+                val afterLines = ScreenOcrHelper.scanScreenLines(s)
+                val stillOnDetails = ScreenOcrHelper.findTextRectInLines(afterLines, detailsPattern) != null
+                if (!stillOnDetails) {
+                    BotRepository.logSuccess("Đã bấm nút Play, game đang bắt đầu tải...")
+                    return
+                }
             }
         }
         throw IllegalStateException("Bấm nút Play xanh dương không thành công.")
@@ -517,7 +556,8 @@ object Stage2Runner {
     private suspend fun findAndOpenArceusPanel(
         serviceProvider: () -> AccessibilityService?
     ) {
-        val neoPanelPattern = "Arceus Hub|Best Scripts|Gravity|Keyless|NEO"
+        // Không dùng chữ 'NEO' đứng một mình để tránh nhận nhầm tên người chơi trong lobby (ví dụ orion67neo)
+        val neoPanelPattern = "Arceus Hub|Best Scripts|Gravity|Keyless|Search scripts|Script n"
         val deadline = System.currentTimeMillis() + 30_000L
         var clickCount = 0
 
@@ -615,10 +655,12 @@ object Stage2Runner {
     ) {
         val scriptVerifyPattern = "loadstring|BFLoader|hanniii1|HttpGet"
 
-        // Luôn chép sẵn script vào Clipboard hệ thống
-        runCatching {
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            cm?.setPrimaryClip(ClipData.newPlainText("bf_loader", BF_LOADER_SCRIPT))
+        // Luôn chép sẵn script vào Clipboard hệ thống trên Main Thread (Android 8-10 yêu cầu có Looper)
+        withContext(Dispatchers.Main) {
+            runCatching {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("bf_loader", BF_LOADER_SCRIPT))
+            }
         }
 
         val deadline = System.currentTimeMillis() + 25_000L
@@ -763,7 +805,8 @@ object Stage2Runner {
         context: Context,
         serviceProvider: () -> AccessibilityService?
     ) {
-        val neoOpenPattern = "Files|Search scripts|Arceus Hub|NEO"
+        // Không dùng chữ 'NEO' đơn lẻ để tránh nhận nhầm tên người chơi trong lobby sau khi bảng đã đóng
+        val neoOpenPattern = "Files|Search scripts|Arceus Hub|Best Scripts|Keyless|Script n"
         val deadline = System.currentTimeMillis() + 20_000L
         var attempt = 0
 
