@@ -130,8 +130,8 @@ object Stage2Runner {
             stageStep(13, "Bấm tab </> mở trình soạn script", waitIfPaused)
             openScriptEditorTab(context, serviceProvider)
 
-            // 14. Điền loadstring BFLoader.lua
-            stageStep(14, "Điền script BFLoader.lua vào trình soạn thảo", waitIfPaused)
+            // 14. Điền loadstring (không ghi chữ BFLoader lên log PiP để tránh OCR tự đọc nhầm log PiP)
+            stageStep(14, "Click ô nhập & điền mã vào trình soạn thảo", waitIfPaused)
             inputLoaderScript(context, serviceProvider)
 
             // 15. Bấm nút tam giác xanh lá bên trong đen
@@ -775,9 +775,14 @@ object Stage2Runner {
             }
 
             if (iconRect != null) {
-                clickCount++
                 val (w, h) = AccessibilityNodeExt.realScreenSize(context)
                 val (tx, ty) = scalePoint(iconRect.centerX(), iconRect.centerY(), bmpW, bmpH, w, h)
+                if (isInForbiddenGameUiZone(tx, ty, w, h)) {
+                    BotRepository.logInfo("Bỏ qua vùng trùng UI game ($tx, $ty), tiếp tục quét logo con ngựa...")
+                    delay(1000L)
+                    continue
+                }
+                clickCount++
                 BotRepository.logInfo(
                     "Quét thấy logo Arceus (con ngựa trắng viền xanh) tại ($tx, $ty), kích thước ${iconRect.width()}x${iconRect.height()}, bấm lần $clickCount..."
                 )
@@ -863,17 +868,18 @@ object Stage2Runner {
         context: Context,
         serviceProvider: () -> AccessibilityService?
     ) {
-        val scriptVerifyPattern = "loadstring|BFLoader|hanniii1|HttpGet"
+        // Chỉ khớp các từ chỉ có trong mã nguồn script (không bao giờ xuất hiện trong log PiP)
+        val scriptVerifyPattern = "loadstring|hanniii1|HttpGet|githubusercontent"
 
         // Luôn chép sẵn script vào Clipboard hệ thống trên Main Thread (Android 8-10 yêu cầu có Looper)
         withContext(Dispatchers.Main) {
             runCatching {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                cm?.setPrimaryClip(ClipData.newPlainText("bf_loader", BF_LOADER_SCRIPT))
+                cm?.setPrimaryClip(ClipData.newPlainText("loader_code", BF_LOADER_SCRIPT))
             }
         }
 
-        val deadline = System.currentTimeMillis() + 25_000L
+        val deadline = System.currentTimeMillis() + 30_000L
         var attempt = 0
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
@@ -882,11 +888,7 @@ object Stage2Runner {
             val (bmp, currentLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
-            if (ScreenOcrHelper.findTextRectInLines(currentLines, scriptVerifyPattern) != null) {
-                if (bmp != null && !bmp.isRecycled) bmp.recycle()
-                BotRepository.logSuccess("Xác nhận đã điền script BFLoader vào trình soạn thảo.")
-                return
-            }
+            val (w, h) = AccessibilityNodeExt.realScreenSize(context)
 
             val greenRect = try {
                 bmp?.let { ScreenVisionHelper.findGreenPlayTriangle(it) }
@@ -894,62 +896,79 @@ object Stage2Runner {
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
             }
 
-            val (w, h) = AccessibilityNodeExt.realScreenSize(context)
             val scaledGreen = greenRect?.let { scalePoint(it.centerX(), it.centerY(), bmpW, bmpH, w, h) }
+            val editorMaxY = scaledGreen?.second ?: (h * 0.70).toInt()
 
-            if (attempt % 2 == 1) {
-                // Cách 1: Dọn sạch code cũ (icon cây chổi) ở lần đầu rồi bấm nút dán từ Clipboard (cách nút Play xanh lá 2 ô về bên trái)
-                val pasteY = scaledGreen?.second ?: (h * 0.865).toInt()
-                if (attempt == 1) {
-                    val clearX = if (scaledGreen != null) {
-                        (scaledGreen.first - (w * 0.315f).toInt()).coerceAtLeast((w * 0.22f).toInt())
-                    } else {
-                        (w * 0.295).toInt()
-                    }
-                    BotRepository.logInfo("Dọn sạch ô code cũ ($clearX, $pasteY) trước khi dán...")
-                    AccessibilityNodeExt.dispatchTap(s, clearX, pasteY)
-                    delay(350L)
-                }
-                val pasteX = if (scaledGreen != null) {
-                    (scaledGreen.first - (w * 0.158f).toInt()).coerceAtLeast((w * 0.38f).toInt())
+            // Chỉ xác nhận mã đã điền khi nằm TRONG vùng khung code NEO (phía trên nút tam giác xanh lá)
+            val scriptFoundInEditor = currentLines.any { line ->
+                val (_, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
+                ly in (h * 0.12).toInt()..editorMaxY &&
+                    ScreenOcrHelper.findTextRectInLines(listOf(line), scriptVerifyPattern) != null
+            }
+            if (scriptFoundInEditor) {
+                BotRepository.logSuccess("Xác nhận mã đã hiển thị bên trong khung soạn thảo NEO.")
+                return
+            }
+
+            // Tính vị trí trung tâm khung nhập code (nằm phía trên và bên trái nút tam giác xanh lá, tuyệt đối tránh mọi UI game)
+            val editorX = if (scaledGreen != null) {
+                (scaledGreen.first - (w * 0.18f).toInt()).coerceIn((w * 0.44f).toInt(), (w * 0.78f).toInt())
+            } else {
+                (w * 0.64f).toInt()
+            }
+            val editorY = if (scaledGreen != null) {
+                (scaledGreen.second - (h * 0.28f).toInt()).coerceIn((h * 0.20f).toInt(), (h * 0.48f).toInt())
+            } else {
+                (h * 0.34f).toInt()
+            }
+
+            // BẮT BUỘC click vào bên trong ô nhập code trước tiên
+            BotRepository.logInfo("Click vào khung nhập code NEO ($editorX, $editorY) lần $attempt...")
+            AccessibilityNodeExt.dispatchTap(s, editorX, editorY)
+            delay(650L)
+
+            val roots = AccessibilityNodeExt.collectSearchRoots(s)
+            val editNode = AccessibilityNodeExt.findEditableNode(roots, targetId = null, hint = null, index = 0)
+            if (editNode != null) {
+                BotRepository.logInfo("Đã mở ô nhập hệ thống, đang điền trực tiếp đoạn mã...")
+                AccessibilityNodeExt.performInputText(editNode, BF_LOADER_SCRIPT)
+                delay(450L)
+                // Chạm vào tiêu đề trung tính 'Files' để đóng bàn phím mềm mà không bấm ra UI game
+                val filesRect = ScreenOcrHelper.findTextRectInLines(currentLines, "Files")
+                if (filesRect != null) {
+                    val (fx, fy) = scalePoint(filesRect.centerX(), filesRect.centerY(), bmpW, bmpH, w, h)
+                    AccessibilityNodeExt.dispatchTap(s, fx, fy)
                 } else {
-                    (w * 0.452).toInt()
+                    AccessibilityNodeExt.dispatchTap(s, (w * 0.94f).toInt(), (h * 0.20f).toInt())
                 }
-                BotRepository.logInfo("Thử dán script bằng nút Clipboard ($pasteX, $pasteY) lần $attempt...")
+                delay(750L)
+            } else if (scaledGreen != null) {
+                // Chỉ bấm nút Paste khi tìm thấy chắc chắn nút tam giác xanh lá trong cửa sổ NEO (không bao giờ bấm xuống vùng UI game)
+                val pasteX = (scaledGreen.first - (w * 0.125f).toInt()).coerceAtLeast((w * 0.42f).toInt())
+                val pasteY = scaledGreen.second
+                BotRepository.logInfo("Bấm nút dán Clipboard trong khung NEO ($pasteX, $pasteY)...")
                 AccessibilityNodeExt.dispatchTap(s, pasteX, pasteY)
                 delay(1000L)
             } else {
-                // Cách 2: Chạm vào vùng code để mở EditText ẩn của Roblox rồi điền bằng ACTION_SET_TEXT
-                val editorX = (w * 0.30).toInt()
-                val editorY = (h * 0.34).toInt()
-                BotRepository.logInfo("Chạm vùng nhập code ($editorX, $editorY) để điền script lần $attempt...")
-                AccessibilityNodeExt.dispatchTap(s, editorX, editorY)
-                delay(700L)
-
-                val roots = AccessibilityNodeExt.collectSearchRoots(s)
-                val editNode = AccessibilityNodeExt.findEditableNode(roots, targetId = null, hint = null, index = 0)
-                if (editNode != null) {
-                    AccessibilityNodeExt.performInputText(editNode, BF_LOADER_SCRIPT)
-                    delay(400L)
-                    // Chạm vào tiêu đề trung tính 'Files' hoặc góc trên trái 'NEO' để đóng bàn phím mềm mà KHÔNG đóng bảng NEO
-                    val filesRect = ScreenOcrHelper.findTextRectInLines(currentLines, "Files|NEO")
-                    if (filesRect != null) {
-                        val (fx, fy) = scalePoint(filesRect.centerX(), filesRect.centerY(), bmpW, bmpH, w, h)
-                        AccessibilityNodeExt.dispatchTap(s, fx, fy)
-                    } else {
-                        AccessibilityNodeExt.dispatchTap(s, (w * 0.12).toInt(), (h * 0.068).toInt())
-                    }
-                    delay(700L)
-                }
+                BotRepository.logWarn("Chưa thấy khung EditText hoặc nút xanh trong NEO, thử chạm lại khung code...")
+                delay(800L)
             }
 
-            val verifyLines = ScreenOcrHelper.scanScreenLines(s)
-            if (ScreenOcrHelper.findTextRectInLines(verifyLines, scriptVerifyPattern) != null) {
-                BotRepository.logSuccess("Xác nhận script BFLoader đã hiển thị trong trình soạn thảo!")
+            val (vBmp, verifyLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            val vW = vBmp?.width ?: 0
+            val vH = vBmp?.height ?: 0
+            if (vBmp != null && !vBmp.isRecycled) vBmp.recycle()
+            val verified = verifyLines.any { line ->
+                val (_, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), vW, vH, w, h)
+                ly in (h * 0.12).toInt()..editorMaxY &&
+                    ScreenOcrHelper.findTextRectInLines(listOf(line), scriptVerifyPattern) != null
+            }
+            if (verified) {
+                BotRepository.logSuccess("Xác nhận mã đã hiển thị bên trong khung soạn thảo NEO!")
                 return
             }
         }
-        throw IllegalStateException("Không điền được script BFLoader vào ô code.")
+        throw IllegalStateException("Không điền được mã vào khung soạn thảo NEO.")
     }
 
     private suspend fun clickGreenExecuteTriangle(
@@ -984,8 +1003,9 @@ object Stage2Runner {
                 BotRepository.logInfo("Phát hiện nút tam giác xanh lá tại ($tx, $ty), đang bấm...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             } else {
-                val tx = (w * 0.610).toInt()
-                val ty = (h * 0.865).toInt()
+                // Cửa sổ NEO nổi có nút tam giác xanh lá ở (85.4%, 62%) — không bao giờ bấm xuống thanh nhân vật dưới đáy
+                val tx = (w * 0.854).toInt()
+                val ty = (h * 0.620).toInt()
                 BotRepository.logInfo("Fallback bấm nút tam giác xanh lá ($tx, $ty) lần $attempt...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             }
@@ -1206,6 +1226,28 @@ object Stage2Runner {
             delay(900L)
         }
         throw IllegalStateException("Không tìm thấy hoặc không mở được mục Settings sau 10 lần kéo thanh công cụ bên trái.")
+    }
+
+    /**
+     * Các vùng UI của game Anime Adventures TUYỆT ĐỐI KHÔNG ĐƯỢC BẤM NHẦM khi ở ngoài sảnh:
+     * 1. Menu trái (Units/Store/Items/Play/Trade/Summon/Dungeon/Servers): x 0..14%, y 30..78%
+     * 2. Bánh răng cài đặt góc dưới trái: x 0..8%, y 87..100%
+     * 3. Thanh Roblox / Chat / Mic góc trên trái: x 0..21%, y 0..16%
+     * 4. Quà tặng / UPD 21.5.0 / Party góc trên phải: x 67..100%, y 0..38%
+     * 5. Menu phải (Quests/Battlepass/Guild/Profile/Areas): x 91..100%, y 28..82%
+     * 6. Thanh nhân vật 6 ô + tiền tệ + thanh Level phía dưới: x 18..82%, y 76..100%
+     */
+    private fun isInForbiddenGameUiZone(x: Int, y: Int, w: Int, h: Int): Boolean {
+        if (w <= 0 || h <= 0) return false
+        val xp = x.toFloat() / w
+        val yp = y.toFloat() / h
+        if (xp <= 0.14f && yp in 0.30f..0.78f) return true
+        if (xp <= 0.08f && yp >= 0.87f) return true
+        if (xp <= 0.21f && yp <= 0.16f) return true
+        if (xp >= 0.67f && yp <= 0.38f) return true
+        if (xp >= 0.91f && yp in 0.28f..0.82f) return true
+        if (xp in 0.18f..0.82f && yp >= 0.76f) return true
+        return false
     }
 
     private fun scalePoint(

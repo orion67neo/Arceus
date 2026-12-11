@@ -179,11 +179,11 @@ object ScreenVisionHelper {
         val h = bitmap.height
         val overlay = FloatingLogOverlayManager.currentOverlayRectOnScreen()
 
-        // Nút tam giác xanh lá nằm ở nửa dưới, khu vực giữa-phải khung editor (x: 45%..72%, y: 74%..96%)
-        val xStart = (w * 0.45f).toInt()
-        val xEnd = (w * 0.72f).toInt()
-        val yStart = (h * 0.74f).toInt()
-        val yEnd = (h * 0.96f).toInt()
+        // Nút tam giác xanh lá nằm trong cửa sổ NEO (cả dạng nổi giữa/phải màn hình lẫn toàn màn hình: x 30%..96%, y 45%..95%)
+        val xStart = (w * 0.30f).toInt()
+        val xEnd = (w * 0.96f).toInt()
+        val yStart = (h * 0.45f).toInt()
+        val yEnd = (h * 0.95f).toInt()
         val colStep = 2
         val numCols = ((xEnd - xStart) / colStep) + 1
         val colCounts = IntArray(numCols)
@@ -238,14 +238,14 @@ object ScreenVisionHelper {
                 i++
             }
 
-            if (totalPx >= 15) {
+            if (totalPx >= 8) {
                 val rect = Rect(
                     xStart + cStart * colStep,
                     minY,
                     xStart + cEnd * colStep,
                     maxY
                 )
-                if (rect.width() in 10..(w * 0.14f).toInt() && rect.height() >= 10) {
+                if (rect.width() in 8..(w * 0.14f).toInt() && rect.height() >= 8) {
                     // Chọn cụm có nhiều pixel xanh nhất (tam giác lớn), nếu xấp xỉ nhau ưu tiên cụm bên phải
                     if (totalPx > bestPixels || (totalPx >= bestPixels * 0.85 && bestRect != null && rect.centerX() > bestRect.centerX())) {
                         bestPixels = totalPx
