@@ -328,15 +328,18 @@ object Stage2Runner {
                 return
             }
 
-            // Nếu Android 9/10 không hỗ trợ ACTION_IME_ENTER: bấm gợi ý 'anime adventures' hoặc phím Enter góc dưới phải bàn phím
+            // Nếu Android 9/10 không hỗ trợ ACTION_IME_ENTER: CHỈ bấm gợi ý khớp CHÍNH XÁC 'anime adventures' (loại bỏ 'modded', 'codes'...)
             val lines = ScreenOcrHelper.scanScreenLines(s)
             val (w, h) = AccessibilityNodeExt.realScreenSize(context)
-            val suggestion = lines.firstOrNull { line ->
-                line.normalized.contains("anime adventures") && line.bounds.top > (h * 0.09f).toInt()
+            val exactSuggestion = lines.firstOrNull { line ->
+                val cleaned = line.normalized
+                    .replace(Regex("^[qo0a@\\W]+\\s+"), "")
+                    .trim()
+                cleaned == "anime adventures" && line.bounds.top > (h * 0.09f).toInt()
             }
-            if (suggestion != null) {
-                BotRepository.logInfo("Bấm gợi ý tìm kiếm '${suggestion.text}'...")
-                AccessibilityNodeExt.dispatchTap(s, suggestion.bounds.centerX(), suggestion.bounds.centerY())
+            if (exactSuggestion != null) {
+                BotRepository.logInfo("Bấm đúng gợi ý tìm kiếm '${exactSuggestion.text}'...")
+                AccessibilityNodeExt.dispatchTap(s, exactSuggestion.bounds.centerX(), exactSuggestion.bounds.centerY())
             } else {
                 BotRepository.logInfo("Bấm phím Enter/Search góc dưới phải bàn phím...")
                 AccessibilityNodeExt.dispatchTap(s, (w * 0.92).toInt(), (h * 0.94).toInt())
@@ -374,9 +377,13 @@ object Stage2Runner {
             val lines = ScreenOcrHelper.scanScreenLines(s)
             val (w, h) = AccessibilityNodeExt.realScreenSize(context)
             val titleLine = lines.firstOrNull {
-                it.normalized.contains("anime adventures") && it.bounds.top > (h * 0.15f).toInt()
+                it.normalized.contains("anime adventures") &&
+                    !it.normalized.contains("modded") &&
+                    it.bounds.top > (h * 0.15f).toInt()
             } ?: lines.firstOrNull {
-                it.normalized.contains("upd") && it.bounds.top > (h * 0.15f).toInt()
+                it.normalized.contains("upd") &&
+                    !it.normalized.contains("modded") &&
+                    it.bounds.top > (h * 0.15f).toInt()
             }
 
             if (titleLine != null) {
