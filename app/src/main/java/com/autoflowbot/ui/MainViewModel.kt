@@ -11,6 +11,7 @@ import com.autoflowbot.model.BotLogEntry
 import com.autoflowbot.model.BotRuntimeState
 import com.autoflowbot.model.BotSchemaParser
 import com.autoflowbot.model.PermissionStatus
+import com.autoflowbot.model.SavedAccount
 import com.autoflowbot.service.BotAccessibilityService
 import com.autoflowbot.util.PermissionUtils
 import kotlinx.coroutines.delay
@@ -38,6 +39,7 @@ data class MainUiState(
     val accountPassword: String = "",
     val autoFillLogin: Boolean = false,
     val startStage: Int = 1,
+    val savedAccounts: List<SavedAccount> = emptyList(),
     val stepsJson: String = "",
     val stepsJsonError: String? = null,
     val isFetchingServerConfig: Boolean = false,
@@ -128,6 +130,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(startStage = stage.coerceIn(1, 2)) }
     }
 
+    fun saveAccountLocally() {
+        val user = _uiState.value.accountUsername.trim()
+        val pass = _uiState.value.accountPassword
+        if (user.isBlank() || pass.isBlank()) {
+            emitMessage("Vui lòng nhập đầy đủ Tài khoản và Mật khẩu trước khi lưu.")
+            return
+        }
+        viewModelScope.launch {
+            val updated = BotRepository.saveAccountLocally(user, pass)
+            _uiState.update {
+                it.copy(
+                    accountUsername = updated.accountUsername,
+                    accountPassword = updated.accountPassword,
+                    savedAccounts = updated.savedAccounts
+                )
+            }
+            BotRepository.logSuccess("Đã lưu tài khoản '$user' vào bộ nhớ cục bộ.")
+            emitMessage("Đã lưu tài khoản '$user' lên cục bộ.")
+        }
+    }
+
+    fun selectSavedAccount(account: SavedAccount) {
+        viewModelScope.launch {
+            val updated = BotRepository.selectSavedAccount(account)
+            _uiState.update {
+                it.copy(
+                    accountUsername = updated.accountUsername,
+                    accountPassword = updated.accountPassword
+                )
+            }
+            emitMessage("Đã chọn tài khoản '${account.username}'.")
+        }
+    }
+
+    fun deleteSavedAccount(username: String) {
+        viewModelScope.launch {
+            val updated = BotRepository.deleteSavedAccount(username)
+            _uiState.update { it.copy(savedAccounts = updated.savedAccounts) }
+            emitMessage("Đã xóa tài khoản '$username' khỏi danh sách lưu.")
+        }
+    }
+
+    fun clearAccountFields() {
+        _uiState.update { it.copy(accountUsername = "", accountPassword = "") }
+    }
+
     fun onStepsJsonChange(value: String) {
         val validation = BotSchemaParser.parseStepsArray(value)
         _uiState.update {
@@ -182,6 +230,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val built = buildValidatedConfig() ?: return null
         viewModelScope.launch {
             BotRepository.saveConfig(built)
+            _uiState.update { it.copy(savedAccounts = BotRepository.config.value.savedAccounts) }
             BotRepository.logInfo("Đã lưu cấu hình cục bộ.")
             if (showToast) {
                 emitMessage("Đã lưu cấu hình thành công.")
@@ -273,6 +322,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             accountPassword = state.accountPassword,
             autoFillLogin = state.autoFillLogin,
             startStage = state.startStage.coerceIn(1, 2),
+            savedAccounts = state.savedAccounts,
             stepsJson = state.stepsJson.trim()
         )
     }
@@ -299,6 +349,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 accountPassword = config.accountPassword,
                 autoFillLogin = config.autoFillLogin,
                 startStage = config.startStage.coerceIn(1, 2),
+                savedAccounts = config.savedAccounts,
                 stepsJson = config.stepsJson,
                 stepsJsonError = validation.exceptionOrNull()?.message
             )

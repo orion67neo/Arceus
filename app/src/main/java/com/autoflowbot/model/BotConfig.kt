@@ -1,6 +1,13 @@
 package com.autoflowbot.model
 
 import com.autoflowbot.config.DefaultConfig
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class SavedAccount(
+    val username: String,
+    val password: String
+)
 
 data class BotConfig(
     val remoteConfigUrl: String = DefaultConfig.DEFAULT_REMOTE_CONFIG_URL,
@@ -16,5 +23,6 @@ data class BotConfig(
     val accountPassword: String = DefaultConfig.DEFAULT_ACCOUNT_PASSWORD,
     val autoFillLogin: Boolean = DefaultConfig.DEFAULT_AUTO_FILL_LOGIN,
     val startStage: Int = 1,
+    val savedAccounts: List<SavedAccount> = emptyList(),
     val stepsJson: String = DefaultConfig.DEFAULT_STEPS_JSON
 )

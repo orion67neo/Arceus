@@ -107,6 +107,7 @@ import com.autoflowbot.model.BotRuntimeState
 import com.autoflowbot.model.BotStatus
 import com.autoflowbot.model.LogLevel
 import com.autoflowbot.model.PermissionStatus
+import com.autoflowbot.model.SavedAccount
 import com.autoflowbot.service.MediaProjectionCapture
 import com.autoflowbot.service.ScreenCaptureService
 import com.autoflowbot.ui.theme.AutoFlowBotTheme
@@ -290,14 +291,19 @@ fun AutoFlowBotScreen(
                 onAutoSyncOnRunChange = viewModel::onAutoSyncOnRunChange
             )
 
-            // 4. Khu vực Nhập tài khoản & mật khẩu
+            // 4. Khu vực Nhập tài khoản & mật khẩu (có lưu cục bộ)
             AccountCredentialsCard(
                 username = uiState.accountUsername,
                 password = uiState.accountPassword,
                 autoFillLogin = uiState.autoFillLogin,
+                savedAccounts = uiState.savedAccounts,
                 onUsernameChange = viewModel::onAccountUsernameChange,
                 onPasswordChange = viewModel::onAccountPasswordChange,
-                onAutoFillLoginChange = viewModel::onAutoFillLoginChange
+                onAutoFillLoginChange = viewModel::onAutoFillLoginChange,
+                onSaveAccountLocally = viewModel::saveAccountLocally,
+                onClearAccountFields = viewModel::clearAccountFields,
+                onSelectSavedAccount = viewModel::selectSavedAccount,
+                onDeleteSavedAccount = viewModel::deleteSavedAccount
             )
 
             // 5. Khu vực Tùy chỉnh nhanh
@@ -559,13 +565,18 @@ private fun AccountCredentialsCard(
     username: String,
     password: String,
     autoFillLogin: Boolean,
+    savedAccounts: List<SavedAccount>,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
-    onAutoFillLoginChange: (Boolean) -> Unit
+    onAutoFillLoginChange: (Boolean) -> Unit,
+    onSaveAccountLocally: () -> Unit,
+    onClearAccountFields: () -> Unit,
+    onSelectSavedAccount: (SavedAccount) -> Unit,
+    onDeleteSavedAccount: (String) -> Unit
 ) {
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
 
-    SectionCard(title = "4. Nhập tài khoản & mật khẩu") {
+    SectionCard(title = "4. Tài khoản & mật khẩu (Lưu cục bộ)") {
         OutlinedTextField(
             value = username,
             onValueChange = onUsernameChange,
@@ -603,6 +614,105 @@ private fun AccountCredentialsCard(
             },
             modifier = Modifier.fillMaxWidth()
         )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = onSaveAccountLocally,
+                modifier = Modifier.weight(1.4f)
+            ) {
+                Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Lưu TK & MK")
+            }
+            OutlinedButton(
+                onClick = onClearAccountFields,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Xóa trắng")
+            }
+        }
+
+        if (savedAccounts.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Tài khoản đã lưu cục bộ (${savedAccounts.size}) — bấm để chọn nhanh:",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                savedAccounts.forEach { acc ->
+                    val isSelected = acc.username.equals(username.trim(), ignoreCase = true)
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectSavedAccount(acc) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = acc.username,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Mật khẩu: ${"•".repeat(acc.password.length.coerceIn(4, 10))}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(
+                                onClick = { onSelectSavedAccount(acc) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(if (isSelected) "Đang dùng" else "Chọn")
+                            }
+                            IconButton(
+                                onClick = { onDeleteSavedAccount(acc.username) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "Xóa tài khoản đã lưu",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(8.dp))
 

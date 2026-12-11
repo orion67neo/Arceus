@@ -17,6 +17,7 @@ import com.autoflowbot.model.BotSchemaParser
 import com.autoflowbot.model.BotStatus
 import com.autoflowbot.model.LogLevel
 import com.autoflowbot.model.RemoteConfigPayload
+import com.autoflowbot.model.SavedAccount
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicLong
@@ -50,7 +54,10 @@ object BotRepository {
     private val KEY_ACCOUNT_PASSWORD = stringPreferencesKey("account_password")
     private val KEY_AUTO_FILL_LOGIN = booleanPreferencesKey("auto_fill_login")
     private val KEY_START_STAGE = intPreferencesKey("start_stage")
+    private val KEY_SAVED_ACCOUNTS_JSON = stringPreferencesKey("saved_accounts_json")
     private val KEY_STEPS_JSON = stringPreferencesKey("steps_json")
+
+    private val accountJson = Json { ignoreUnknownKeys = true; prettyPrint = false }
 
     private lateinit var appContext: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -83,7 +90,13 @@ object BotRepository {
         val prefs = appContext.botDataStore.data.first()
         val isInit = prefs[KEY_INITIALIZED] ?: false
         val resolved = if (!isInit) {
-            val defaults = BotConfig()
+            val restoredAccounts = readAccountsBackupFile()
+            val firstAcc = restoredAccounts.firstOrNull()
+            val defaults = BotConfig(
+                accountUsername = firstAcc?.username ?: DefaultConfig.DEFAULT_ACCOUNT_USERNAME,
+                accountPassword = firstAcc?.password ?: DefaultConfig.DEFAULT_ACCOUNT_PASSWORD,
+                savedAccounts = restoredAccounts
+            )
             persistConfig(defaults)
             defaults
         } else {
@@ -117,6 +130,8 @@ object BotRepository {
                 accountPassword = prefs[KEY_ACCOUNT_PASSWORD] ?: DefaultConfig.DEFAULT_ACCOUNT_PASSWORD,
                 autoFillLogin = prefs[KEY_AUTO_FILL_LOGIN] ?: DefaultConfig.DEFAULT_AUTO_FILL_LOGIN,
                 startStage = (prefs[KEY_START_STAGE] ?: 1).coerceIn(1, 2),
+                savedAccounts = decodeSavedAccounts(prefs[KEY_SAVED_ACCOUNTS_JSON])
+                    .ifEmpty { readAccountsBackupFile() },
                 stepsJson = if (needsBundledStepsUpgrade) {
                     DefaultConfig.DEFAULT_STEPS_JSON
                 } else {
@@ -134,9 +149,87 @@ object BotRepository {
     }
 
     suspend fun saveConfig(newConfig: BotConfig) {
-        persistConfig(newConfig)
-        _config.value = newConfig
+        val mergedAccounts = mergeAccountIntoList(
+            existing = newConfig.savedAccounts,
+            username = newConfig.accountUsername.trim(),
+            password = newConfig.accountPassword
+        )
+        val finalConfig = newConfig.copy(savedAccounts = mergedAccounts)
+        persistConfig(finalConfig)
+        writeAccountsBackupFile(mergedAccounts)
+        _config.value = finalConfig
         loaded = true
+    }
+
+    suspend fun saveAccountLocally(username: String, password: String): BotConfig {
+        val current = ensureLoaded()
+        val cleanUser = username.trim()
+        val updatedAccounts = mergeAccountIntoList(current.savedAccounts, cleanUser, password)
+        val updated = current.copy(
+            accountUsername = cleanUser,
+            accountPassword = password,
+            savedAccounts = updatedAccounts
+        )
+        persistConfig(updated)
+        writeAccountsBackupFile(updatedAccounts)
+        _config.value = updated
+        loaded = true
+        return updated
+    }
+
+    suspend fun selectSavedAccount(account: SavedAccount): BotConfig {
+        val current = ensureLoaded()
+        val updated = current.copy(
+            accountUsername = account.username,
+            accountPassword = account.password
+        )
+        persistConfig(updated)
+        _config.value = updated
+        loaded = true
+        return updated
+    }
+
+    suspend fun deleteSavedAccount(username: String): BotConfig {
+        val current = ensureLoaded()
+        val remaining = current.savedAccounts.filterNot { it.username.equals(username, ignoreCase = true) }
+        val updated = current.copy(savedAccounts = remaining)
+        persistConfig(updated)
+        writeAccountsBackupFile(remaining)
+        _config.value = updated
+        loaded = true
+        return updated
+    }
+
+    private fun mergeAccountIntoList(
+        existing: List<SavedAccount>,
+        username: String,
+        password: String
+    ): List<SavedAccount> {
+        if (username.isBlank() || password.isBlank()) return existing
+        val withoutDup = existing.filterNot { it.username.equals(username, ignoreCase = true) }
+        return listOf(SavedAccount(username, password)) + withoutDup
+    }
+
+    private fun decodeSavedAccounts(raw: String?): List<SavedAccount> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            accountJson.decodeFromString<List<SavedAccount>>(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun accountsBackupFile(): File = File(appContext.filesDir, "saved_accounts.json")
+
+    private fun writeAccountsBackupFile(accounts: List<SavedAccount>) {
+        runCatching {
+            accountsBackupFile().writeText(accountJson.encodeToString(accounts))
+        }
+    }
+
+    private fun readAccountsBackupFile(): List<SavedAccount> {
+        return runCatching {
+            val f = accountsBackupFile()
+            if (f.exists()) decodeSavedAccounts(f.readText()) else emptyList()
+        }.getOrDefault(emptyList())
     }
 
     suspend fun applyRemoteConfig(payload: RemoteConfigPayload, remoteUrl: String? = null): BotConfig {
@@ -176,6 +269,9 @@ object BotRepository {
             prefs[KEY_ACCOUNT_PASSWORD] = config.accountPassword
             prefs[KEY_AUTO_FILL_LOGIN] = config.autoFillLogin
             prefs[KEY_START_STAGE] = config.startStage.coerceIn(1, 2)
+            prefs[KEY_SAVED_ACCOUNTS_JSON] = runCatching {
+                accountJson.encodeToString(config.savedAccounts)
+            }.getOrDefault("[]")
             prefs[KEY_STEPS_JSON] = config.stepsJson
         }
     }
