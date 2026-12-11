@@ -327,17 +327,20 @@ object Stage2Runner {
             }
 
             // Nếu Android 9/10 không hỗ trợ ACTION_IME_ENTER: CHỈ bấm gợi ý khớp CHÍNH XÁC 'anime adventures' (loại bỏ 'modded', 'codes'...)
-            val lines = ScreenOcrHelper.scanScreenLines(s)
+            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            val bmpW = bmp?.width ?: 0
+            val bmpH = bmp?.height ?: 0
+            if (bmp != null && !bmp.isRecycled) bmp.recycle()
             val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+            val minSugTop = if (bmpH > 0) (bmpH * 0.09f).toInt() else (h * 0.09f).toInt()
             val exactSuggestion = lines.firstOrNull { line ->
-                val cleaned = line.normalized
-                    .replace(Regex("^[qo0a@\\W]+\\s+"), "")
-                    .trim()
-                cleaned == "anime adventures" && line.bounds.top > (h * 0.09f).toInt()
+                val cleaned = stripLeadingIconArtifact(line.normalized)
+                cleaned == "anime adventures" && line.bounds.top > minSugTop
             }
             if (exactSuggestion != null) {
-                BotRepository.logInfo("Bấm đúng gợi ý tìm kiếm '${exactSuggestion.text}'...")
-                AccessibilityNodeExt.dispatchTap(s, exactSuggestion.bounds.centerX(), exactSuggestion.bounds.centerY())
+                val (sx, sy) = scalePoint(exactSuggestion.bounds.centerX(), exactSuggestion.bounds.centerY(), bmpW, bmpH, w, h)
+                BotRepository.logInfo("Bấm đúng gợi ý tìm kiếm '${exactSuggestion.text}' ($sx, $sy)...")
+                AccessibilityNodeExt.dispatchTap(s, sx, sy)
             } else {
                 BotRepository.logInfo("Bấm phím Enter/Search góc dưới phải bàn phím...")
                 AccessibilityNodeExt.dispatchTap(s, (w * 0.92).toInt(), (h * 0.94).toInt())
@@ -693,6 +696,8 @@ object Stage2Runner {
             attempt++
             val s = requireService(serviceProvider)
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            val bmpW = bmp?.width ?: 0
+            val bmpH = bmp?.height ?: 0
             if (ScreenOcrHelper.findTextRectInLines(lines, editorPattern) != null) {
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
                 BotRepository.logSuccess("Đã mở tab </> trình soạn thảo script.")
@@ -705,15 +710,18 @@ object Stage2Runner {
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
             }
 
+            val (w, h) = AccessibilityNodeExt.realScreenSize(context)
             val codeTabRect = ScreenOcrHelper.findTextRectInLines(lines, "</>")
             if (codeTabRect != null) {
-                BotRepository.logInfo("OCR thấy '</>' tại (${codeTabRect.centerX()}, ${codeTabRect.centerY()}), đang bấm...")
-                AccessibilityNodeExt.dispatchTap(s, codeTabRect.centerX(), codeTabRect.centerY())
+                val (tx, ty) = scalePoint(codeTabRect.centerX(), codeTabRect.centerY(), bmpW, bmpH, w, h)
+                BotRepository.logInfo("OCR thấy '</>' tại ($tx, $ty), đang bấm...")
+                AccessibilityNodeExt.dispatchTap(s, tx, ty)
             } else {
-                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
                 val xPct = xCandidates[(attempt - 1) % xCandidates.size]
                 val tx = (w * xPct).toInt()
-                val ty = redXRect?.centerY() ?: (h * 0.068).toInt()
+                val ty = redXRect?.let {
+                    scalePoint(it.centerX(), it.centerY(), bmpW, bmpH, w, h).second
+                } ?: (h * 0.068).toInt()
                 BotRepository.logInfo("Chạm tab </> trên thanh trên cùng ($tx, $ty) lần $attempt...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             }
@@ -749,6 +757,8 @@ object Stage2Runner {
             attempt++
             val s = requireService(serviceProvider)
             val (bmp, currentLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            val bmpW = bmp?.width ?: 0
+            val bmpH = bmp?.height ?: 0
             if (ScreenOcrHelper.findTextRectInLines(currentLines, scriptVerifyPattern) != null) {
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
                 BotRepository.logSuccess("Xác nhận đã điền script BFLoader vào trình soạn thảo.")
@@ -762,13 +772,14 @@ object Stage2Runner {
             }
 
             val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+            val scaledGreen = greenRect?.let { scalePoint(it.centerX(), it.centerY(), bmpW, bmpH, w, h) }
 
             if (attempt % 2 == 1) {
                 // Cách 1: Dọn sạch code cũ (icon cây chổi) ở lần đầu rồi bấm nút dán từ Clipboard (cách nút Play xanh lá 2 ô về bên trái)
-                val pasteY = greenRect?.centerY() ?: (h * 0.865).toInt()
+                val pasteY = scaledGreen?.second ?: (h * 0.865).toInt()
                 if (attempt == 1) {
-                    val clearX = if (greenRect != null) {
-                        (greenRect.centerX() - (w * 0.315f).toInt()).coerceAtLeast((w * 0.22f).toInt())
+                    val clearX = if (scaledGreen != null) {
+                        (scaledGreen.first - (w * 0.315f).toInt()).coerceAtLeast((w * 0.22f).toInt())
                     } else {
                         (w * 0.295).toInt()
                     }
@@ -776,8 +787,8 @@ object Stage2Runner {
                     AccessibilityNodeExt.dispatchTap(s, clearX, pasteY)
                     delay(350L)
                 }
-                val pasteX = if (greenRect != null) {
-                    (greenRect.centerX() - (w * 0.158f).toInt()).coerceAtLeast((w * 0.38f).toInt())
+                val pasteX = if (scaledGreen != null) {
+                    (scaledGreen.first - (w * 0.158f).toInt()).coerceAtLeast((w * 0.38f).toInt())
                 } else {
                     (w * 0.452).toInt()
                 }
@@ -800,7 +811,8 @@ object Stage2Runner {
                     // Chạm vào tiêu đề trung tính 'Files' hoặc góc trên trái 'NEO' để đóng bàn phím mềm mà KHÔNG đóng bảng NEO
                     val filesRect = ScreenOcrHelper.findTextRectInLines(currentLines, "Files|NEO")
                     if (filesRect != null) {
-                        AccessibilityNodeExt.dispatchTap(s, filesRect.centerX(), filesRect.centerY())
+                        val (fx, fy) = scalePoint(filesRect.centerX(), filesRect.centerY(), bmpW, bmpH, w, h)
+                        AccessibilityNodeExt.dispatchTap(s, fx, fy)
                     } else {
                         AccessibilityNodeExt.dispatchTap(s, (w * 0.12).toInt(), (h * 0.068).toInt())
                     }
