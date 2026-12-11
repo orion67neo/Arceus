@@ -49,6 +49,12 @@ object Stage2Runner {
     ) {
         BotRepository.logInfo("=== BẮT ĐẦU CHẶNG 2: Anime Adventures & BigFroot ===")
 
+        if (!ScreenOcrHelper.isSupported()) {
+            throw IllegalStateException(
+                "Chưa bật quyền 'Đọc chữ màn hình (OCR)'! Hãy bấm nút bật OCR trong bảng quyền của AutoFlowBot rồi chạy lại."
+            )
+        }
+
         // Kiểm tra nhanh: nếu đang ở sẵn trong lobby Anime Adventures, bảng NEO hoặc BigFroot thì nhảy thẳng tới bước tương ứng
         var enteredGameLobby = false
         var bigFrootAlreadyOpen = false
@@ -620,10 +626,17 @@ object Stage2Runner {
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             attempt++
             val s = requireService(serviceProvider)
-            val lines = ScreenOcrHelper.scanScreenLines(s)
+            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             if (ScreenOcrHelper.findTextRectInLines(lines, editorPattern) != null) {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
                 BotRepository.logSuccess("Đã mở tab </> trình soạn thảo script.")
                 return
+            }
+
+            val redXRect = try {
+                bmp?.let { ScreenVisionHelper.findRedCloseButton(it) }
+            } finally {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
             }
 
             val codeTabRect = ScreenOcrHelper.findTextRectInLines(lines, "</>")
@@ -634,7 +647,7 @@ object Stage2Runner {
                 val (w, h) = AccessibilityNodeExt.realScreenSize(context)
                 val xPct = xCandidates[(attempt - 1) % xCandidates.size]
                 val tx = (w * xPct).toInt()
-                val ty = (h * 0.068).toInt()
+                val ty = redXRect?.centerY() ?: (h * 0.068).toInt()
                 BotRepository.logInfo("Chạm tab </> trên thanh trên cùng ($tx, $ty) lần $attempt...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             }
@@ -685,13 +698,23 @@ object Stage2Runner {
             val (w, h) = AccessibilityNodeExt.realScreenSize(context)
 
             if (attempt % 2 == 1) {
-                // Cách 1: Bấm nút dán từ Clipboard (nằm cách nút Play xanh lá 2 ô về bên trái, cùng hàng ngang)
+                // Cách 1: Dọn sạch code cũ (icon cây chổi) ở lần đầu rồi bấm nút dán từ Clipboard (cách nút Play xanh lá 2 ô về bên trái)
+                val pasteY = greenRect?.centerY() ?: (h * 0.865).toInt()
+                if (attempt == 1) {
+                    val clearX = if (greenRect != null) {
+                        (greenRect.centerX() - (w * 0.315f).toInt()).coerceAtLeast((w * 0.22f).toInt())
+                    } else {
+                        (w * 0.295).toInt()
+                    }
+                    BotRepository.logInfo("Dọn sạch ô code cũ ($clearX, $pasteY) trước khi dán...")
+                    AccessibilityNodeExt.dispatchTap(s, clearX, pasteY)
+                    delay(350L)
+                }
                 val pasteX = if (greenRect != null) {
                     (greenRect.centerX() - (w * 0.158f).toInt()).coerceAtLeast((w * 0.38f).toInt())
                 } else {
                     (w * 0.452).toInt()
                 }
-                val pasteY = greenRect?.centerY() ?: (h * 0.865).toInt()
                 BotRepository.logInfo("Thử dán script bằng nút Clipboard ($pasteX, $pasteY) lần $attempt...")
                 AccessibilityNodeExt.dispatchTap(s, pasteX, pasteY)
                 delay(1000L)
