@@ -24,5 +24,7 @@ data class BotConfig(
     val autoFillLogin: Boolean = DefaultConfig.DEFAULT_AUTO_FILL_LOGIN,
     val startStage: Int = 1,
     val savedAccounts: List<SavedAccount> = emptyList(),
+    val accountServerUrl: String = "",
+    val accountServerApiKey: String = "",
     val stepsJson: String = DefaultConfig.DEFAULT_STEPS_JSON
 )

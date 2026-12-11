@@ -55,6 +55,8 @@ object BotRepository {
     private val KEY_AUTO_FILL_LOGIN = booleanPreferencesKey("auto_fill_login")
     private val KEY_START_STAGE = intPreferencesKey("start_stage")
     private val KEY_SAVED_ACCOUNTS_JSON = stringPreferencesKey("saved_accounts_json")
+    private val KEY_ACCOUNT_SERVER_URL = stringPreferencesKey("account_server_url")
+    private val KEY_ACCOUNT_SERVER_API_KEY = stringPreferencesKey("account_server_api_key")
     private val KEY_STEPS_JSON = stringPreferencesKey("steps_json")
 
     private val accountJson = Json { ignoreUnknownKeys = true; prettyPrint = false }
@@ -132,6 +134,8 @@ object BotRepository {
                 startStage = (prefs[KEY_START_STAGE] ?: 1).coerceIn(1, 2),
                 savedAccounts = decodeSavedAccounts(prefs[KEY_SAVED_ACCOUNTS_JSON])
                     .ifEmpty { readAccountsBackupFile() },
+                accountServerUrl = prefs[KEY_ACCOUNT_SERVER_URL] ?: "",
+                accountServerApiKey = prefs[KEY_ACCOUNT_SERVER_API_KEY] ?: "",
                 stepsJson = if (needsBundledStepsUpgrade) {
                     DefaultConfig.DEFAULT_STEPS_JSON
                 } else {
@@ -195,6 +199,37 @@ object BotRepository {
         val updated = current.copy(savedAccounts = remaining)
         persistConfig(updated)
         writeAccountsBackupFile(remaining)
+        _config.value = updated
+        loaded = true
+        return updated
+    }
+
+    suspend fun saveAccountServerSettings(url: String, apiKey: String): BotConfig {
+        val current = ensureLoaded()
+        val updated = current.copy(
+            accountServerUrl = url.trim(),
+            accountServerApiKey = apiKey.trim()
+        )
+        persistConfig(updated)
+        _config.value = updated
+        loaded = true
+        return updated
+    }
+
+    suspend fun mergePulledAccounts(remoteAccounts: List<SavedAccount>): BotConfig {
+        val current = ensureLoaded()
+        var merged = current.savedAccounts
+        for (acc in remoteAccounts.asReversed()) {
+            merged = mergeAccountIntoList(merged, acc.username.trim(), acc.password)
+        }
+        val firstAcc = merged.firstOrNull()
+        val updated = current.copy(
+            savedAccounts = merged,
+            accountUsername = current.accountUsername.ifBlank { firstAcc?.username.orEmpty() },
+            accountPassword = current.accountPassword.ifBlank { firstAcc?.password.orEmpty() }
+        )
+        persistConfig(updated)
+        writeAccountsBackupFile(merged)
         _config.value = updated
         loaded = true
         return updated
@@ -272,6 +307,8 @@ object BotRepository {
             prefs[KEY_SAVED_ACCOUNTS_JSON] = runCatching {
                 accountJson.encodeToString(config.savedAccounts)
             }.getOrDefault("[]")
+            prefs[KEY_ACCOUNT_SERVER_URL] = config.accountServerUrl
+            prefs[KEY_ACCOUNT_SERVER_API_KEY] = config.accountServerApiKey
             prefs[KEY_STEPS_JSON] = config.stepsJson
         }
     }

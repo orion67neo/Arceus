@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandLess
@@ -291,19 +292,26 @@ fun AutoFlowBotScreen(
                 onAutoSyncOnRunChange = viewModel::onAutoSyncOnRunChange
             )
 
-            // 4. Khu vực Nhập tài khoản & mật khẩu (có lưu cục bộ)
+            // 4. Khu vực Nhập tài khoản & mật khẩu (có lưu cục bộ & đồng bộ máy chủ)
             AccountCredentialsCard(
                 username = uiState.accountUsername,
                 password = uiState.accountPassword,
                 autoFillLogin = uiState.autoFillLogin,
                 savedAccounts = uiState.savedAccounts,
+                serverUrl = uiState.accountServerUrl,
+                serverApiKey = uiState.accountServerApiKey,
+                isSyncingAccounts = uiState.isSyncingAccounts,
                 onUsernameChange = viewModel::onAccountUsernameChange,
                 onPasswordChange = viewModel::onAccountPasswordChange,
                 onAutoFillLoginChange = viewModel::onAutoFillLoginChange,
                 onSaveAccountLocally = viewModel::saveAccountLocally,
                 onClearAccountFields = viewModel::clearAccountFields,
                 onSelectSavedAccount = viewModel::selectSavedAccount,
-                onDeleteSavedAccount = viewModel::deleteSavedAccount
+                onDeleteSavedAccount = viewModel::deleteSavedAccount,
+                onServerUrlChange = viewModel::onAccountServerUrlChange,
+                onServerApiKeyChange = viewModel::onAccountServerApiKeyChange,
+                onPushAccountsToServer = viewModel::pushAccountsToServer,
+                onPullAccountsFromServer = viewModel::pullAccountsFromServer
             )
 
             // 5. Khu vực Tùy chỉnh nhanh
@@ -566,17 +574,26 @@ private fun AccountCredentialsCard(
     password: String,
     autoFillLogin: Boolean,
     savedAccounts: List<SavedAccount>,
+    serverUrl: String,
+    serverApiKey: String,
+    isSyncingAccounts: Boolean,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onAutoFillLoginChange: (Boolean) -> Unit,
     onSaveAccountLocally: () -> Unit,
     onClearAccountFields: () -> Unit,
     onSelectSavedAccount: (SavedAccount) -> Unit,
-    onDeleteSavedAccount: (String) -> Unit
+    onDeleteSavedAccount: (String) -> Unit,
+    onServerUrlChange: (String) -> Unit,
+    onServerApiKeyChange: (String) -> Unit,
+    onPushAccountsToServer: () -> Unit,
+    onPullAccountsFromServer: () -> Unit
 ) {
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var apiKeyVisible by rememberSaveable { mutableStateOf(false) }
+    var serverSyncExpanded by rememberSaveable { mutableStateOf(false) }
 
-    SectionCard(title = "4. Tài khoản & mật khẩu (Lưu cục bộ)") {
+    SectionCard(title = "4. Tài khoản & mật khẩu (Cục bộ & Máy chủ)") {
         OutlinedTextField(
             value = username,
             onValueChange = onUsernameChange,
@@ -711,6 +728,104 @@ private fun AccountCredentialsCard(
                         }
                     }
                 }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        HorizontalDivider()
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { serverSyncExpanded = !serverSyncExpanded }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Đồng bộ tài khoản lên Máy chủ (Server API)",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = if (serverSyncExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null
+            )
+        }
+
+        AnimatedVisibility(visible = serverSyncExpanded) {
+            Column {
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = onServerUrlChange,
+                    label = { Text("Link API máy chủ (GET / POST JSON)") },
+                    placeholder = { Text("https://server-cua-ban.com/api/accounts") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = serverApiKey,
+                    onValueChange = onServerApiKeyChange,
+                    label = { Text("API Key / Token bảo mật (tùy chọn)") },
+                    placeholder = { Text("Gửi qua header Authorization Bearer & X-API-Key") },
+                    singleLine = true,
+                    visualTransformation = if (apiKeyVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
+                            Icon(
+                                imageVector = if (apiKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (apiKeyVisible) "Ẩn API Key" else "Hiện API Key"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onPushAccountsToServer,
+                        enabled = !isSyncingAccounts,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (isSyncingAccounts) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Lưu lên Server")
+                    }
+                    OutlinedButton(
+                        onClick = onPullAccountsFromServer,
+                        enabled = !isSyncingAccounts,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Tải từ Server")
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Định dạng JSON: {\"accounts\":[{\"username\":\"...\",\"password\":\"...\"}]} (POST để lưu lên, GET để tải về).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

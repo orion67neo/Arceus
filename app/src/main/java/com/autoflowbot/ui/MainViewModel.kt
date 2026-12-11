@@ -3,6 +3,7 @@ package com.autoflowbot.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.autoflowbot.data.AccountSyncClient
 import com.autoflowbot.data.BotRepository
 import com.autoflowbot.data.RemoteConfigClient
 import com.autoflowbot.engine.BotEngine
@@ -40,6 +41,9 @@ data class MainUiState(
     val autoFillLogin: Boolean = false,
     val startStage: Int = 1,
     val savedAccounts: List<SavedAccount> = emptyList(),
+    val accountServerUrl: String = "",
+    val accountServerApiKey: String = "",
+    val isSyncingAccounts: Boolean = false,
     val stepsJson: String = "",
     val stepsJsonError: String? = null,
     val isFetchingServerConfig: Boolean = false,
@@ -174,6 +178,102 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearAccountFields() {
         _uiState.update { it.copy(accountUsername = "", accountPassword = "") }
+    }
+
+    fun onAccountServerUrlChange(value: String) {
+        _uiState.update { it.copy(accountServerUrl = value) }
+    }
+
+    fun onAccountServerApiKeyChange(value: String) {
+        _uiState.update { it.copy(accountServerApiKey = value) }
+    }
+
+    fun pushAccountsToServer() {
+        val state = _uiState.value
+        val url = state.accountServerUrl.trim()
+        if (url.isBlank()) {
+            emitMessage("Vui lòng nhập Link API máy chủ lưu tài khoản.")
+            return
+        }
+        if (state.isSyncingAccounts) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingAccounts = true) }
+            BotRepository.saveAccountServerSettings(url, state.accountServerApiKey)
+
+            // Nếu đang nhập dở TK & MK ở ô trên thì lưu luôn vào danh sách trước khi đẩy lên server
+            val currentUser = state.accountUsername.trim()
+            val currentPass = state.accountPassword
+            val latestConfig = if (currentUser.isNotBlank() && currentPass.isNotBlank()) {
+                BotRepository.saveAccountLocally(currentUser, currentPass)
+            } else {
+                BotRepository.ensureLoaded()
+            }
+
+            if (latestConfig.savedAccounts.isEmpty()) {
+                _uiState.update { it.copy(isSyncingAccounts = false) }
+                emitMessage("Chưa có tài khoản nào để đẩy lên máy chủ.")
+                return@launch
+            }
+
+            _uiState.update { it.copy(savedAccounts = latestConfig.savedAccounts) }
+            BotRepository.logInfo("Đang lưu ${latestConfig.savedAccounts.size} tài khoản lên máy chủ...")
+            val result = AccountSyncClient.pushAccounts(
+                serverUrl = url,
+                apiKey = state.accountServerApiKey,
+                accounts = latestConfig.savedAccounts
+            )
+            result.onSuccess {
+                BotRepository.logSuccess("Đã lưu ${latestConfig.savedAccounts.size} tài khoản lên máy chủ thành công!")
+                emitMessage("Đã lưu ${latestConfig.savedAccounts.size} tài khoản lên máy chủ.")
+            }.onFailure { err ->
+                val msg = err.message ?: "Lỗi kết nối máy chủ"
+                BotRepository.logError("Lưu tài khoản lên máy chủ thất bại: $msg")
+                emitMessage("Lưu lên máy chủ thất bại: $msg")
+            }
+            _uiState.update { it.copy(isSyncingAccounts = false) }
+        }
+    }
+
+    fun pullAccountsFromServer() {
+        val state = _uiState.value
+        val url = state.accountServerUrl.trim()
+        if (url.isBlank()) {
+            emitMessage("Vui lòng nhập Link API máy chủ lưu tài khoản.")
+            return
+        }
+        if (state.isSyncingAccounts) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingAccounts = true) }
+            BotRepository.saveAccountServerSettings(url, state.accountServerApiKey)
+            BotRepository.logInfo("Đang tải danh sách tài khoản từ máy chủ...")
+            val result = AccountSyncClient.pullAccounts(
+                serverUrl = url,
+                apiKey = state.accountServerApiKey
+            )
+            result.onSuccess { remoteList ->
+                if (remoteList.isEmpty()) {
+                    emitMessage("Máy chủ chưa có tài khoản nào.")
+                } else {
+                    val updated = BotRepository.mergePulledAccounts(remoteList)
+                    _uiState.update {
+                        it.copy(
+                            savedAccounts = updated.savedAccounts,
+                            accountUsername = updated.accountUsername,
+                            accountPassword = updated.accountPassword
+                        )
+                    }
+                    BotRepository.logSuccess("Đã tải ${remoteList.size} tài khoản từ máy chủ.")
+                    emitMessage("Đã tải ${remoteList.size} tài khoản từ máy chủ về máy.")
+                }
+            }.onFailure { err ->
+                val msg = err.message ?: "Lỗi kết nối máy chủ"
+                BotRepository.logError("Tải tài khoản từ máy chủ thất bại: $msg")
+                emitMessage("Tải từ máy chủ thất bại: $msg")
+            }
+            _uiState.update { it.copy(isSyncingAccounts = false) }
+        }
     }
 
     fun onStepsJsonChange(value: String) {
@@ -323,6 +423,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             autoFillLogin = state.autoFillLogin,
             startStage = state.startStage.coerceIn(1, 2),
             savedAccounts = state.savedAccounts,
+            accountServerUrl = state.accountServerUrl.trim(),
+            accountServerApiKey = state.accountServerApiKey.trim(),
             stepsJson = state.stepsJson.trim()
         )
     }
@@ -350,6 +452,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 autoFillLogin = config.autoFillLogin,
                 startStage = config.startStage.coerceIn(1, 2),
                 savedAccounts = config.savedAccounts,
+                accountServerUrl = config.accountServerUrl,
+                accountServerApiKey = config.accountServerApiKey,
                 stepsJson = config.stepsJson,
                 stepsJsonError = validation.exceptionOrNull()?.message
             )
