@@ -18,21 +18,24 @@ object ScreenVisionHelper {
 
     /**
      * Tìm nút hình chữ nhật màu xanh dương có tam giác trắng ở giữa (trang chi tiết game Roblox).
-     * Xử lý cả khoảng ngắt màu trắng do hình tam giác ở chính giữa nút.
+     * Quét cả khu vực trên (dưới tên game/Gomu) lẫn thanh Play xanh dương ở phía dưới màn hình (15%..98%).
      */
-    fun findBluePlayButton(bitmap: Bitmap): Rect? {
+    fun findBluePlayButton(bitmap: Bitmap, preferBottom: Boolean = false): Rect? {
         val w = bitmap.width
         val h = bitmap.height
         val overlay = FloatingLogOverlayManager.currentOverlayRectOnScreen()
         val step = 4
-        val minButtonWidth = (w * 0.25f).toInt().coerceAtLeast(100)
-        val maxWhiteGapPx = (w * 0.16f).toInt().coerceAtLeast(40)
+        val minButtonWidth = (w * 0.18f).toInt().coerceAtLeast(80)
+        val maxWhiteGapPx = (w * 0.18f).toInt().coerceAtLeast(45)
 
-        var bestRect: Rect? = null
-        var bestScore = 0
+        var bestTopRect: Rect? = null
+        var bestTopScore = 0
+        var bestBottomRect: Rect? = null
+        var bestBottomScore = 0
 
+        val splitY = (h * 0.65f).toInt()
         var y = (h * 0.15f).toInt()
-        val yEnd = (h * 0.70f).toInt()
+        val yEnd = (h * 0.98f).toInt()
         while (y < yEnd) {
             var runStart = -1
             var lastBlueX = -1
@@ -51,9 +54,16 @@ object ScreenVisionHelper {
                             val expanded = expandBlueBox(bitmap, runStart, lastBlueX, y)
                             if (expanded != null && (overlay == null || !Rect.intersects(overlay, expanded))) {
                                 val whiteScore = countCenterWhitePixels(bitmap, expanded)
-                                if (whiteScore >= 6 && whiteScore > bestScore) {
-                                    bestScore = whiteScore
-                                    bestRect = expanded
+                                if (whiteScore >= 4) {
+                                    if (expanded.centerY() >= splitY) {
+                                        if (whiteScore > bestBottomScore) {
+                                            bestBottomScore = whiteScore
+                                            bestBottomRect = expanded
+                                        }
+                                    } else if (whiteScore > bestTopScore) {
+                                        bestTopScore = whiteScore
+                                        bestTopRect = expanded
+                                    }
                                 }
                             }
                         }
@@ -67,15 +77,26 @@ object ScreenVisionHelper {
                 val expanded = expandBlueBox(bitmap, runStart, lastBlueX, y)
                 if (expanded != null && (overlay == null || !Rect.intersects(overlay, expanded))) {
                     val whiteScore = countCenterWhitePixels(bitmap, expanded)
-                    if (whiteScore >= 6 && whiteScore > bestScore) {
-                        bestScore = whiteScore
-                        bestRect = expanded
+                    if (whiteScore >= 4) {
+                        if (expanded.centerY() >= splitY) {
+                            if (whiteScore > bestBottomScore) {
+                                bestBottomScore = whiteScore
+                                bestBottomRect = expanded
+                            }
+                        } else if (whiteScore > bestTopScore) {
+                            bestTopScore = whiteScore
+                            bestTopRect = expanded
+                        }
                     }
                 }
             }
             y += step * 2
         }
-        return bestRect
+        return if (preferBottom) {
+            bestBottomRect ?: bestTopRect
+        } else {
+            bestTopRect ?: bestBottomRect
+        }
     }
 
     /**
@@ -477,7 +498,7 @@ object ScreenVisionHelper {
         val r = (pixel shr 16) and 0xFF
         val g = (pixel shr 8) and 0xFF
         val b = pixel and 0xFF
-        return b >= 185 && r <= 100 && g in 65..155 && (b - r) >= 110
+        return b >= 170 && r <= 120 && g in 55..170 && (b - r) >= 85
     }
 
     internal fun isArceusBorderBlue(pixel: Int): Boolean {

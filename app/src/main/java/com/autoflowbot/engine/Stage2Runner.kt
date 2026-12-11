@@ -412,45 +412,87 @@ object Stage2Runner {
         serviceProvider: () -> AccessibilityService?
     ) {
         val detailsPattern = "Maturity|Description|Notify"
-        val deadline = System.currentTimeMillis() + 25_000L
+        val deadline = System.currentTimeMillis() + 35_000L
         var attempt = 0
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             attempt++
             val s = requireService(serviceProvider)
+            val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+
+            // 1. Thử tìm nút Play bằng AccessibilityNode trước (nếu Roblox hiển thị node Play/Tham gia)
+            if (attempt == 1 || attempt == 3) {
+                val roots = AccessibilityNodeExt.collectSearchRoots(s)
+                val playNode = AccessibilityNodeExt.findNodeByTextOptions(roots, "Play|Tham gia|Chơi|Join")
+                if (playNode != null) {
+                    val r = android.graphics.Rect()
+                    playNode.getBoundsInScreen(r)
+                    if (!r.isEmpty && r.centerY() > (h * 0.20f).toInt()) {
+                        BotRepository.logInfo("Thấy nút Play qua Accessibility tại (${r.centerX()}, ${r.centerY()}), đang bấm...")
+                        AccessibilityNodeExt.performNodeClick(s, playNode)
+                        if (waitLeaveDetailsPage(s, detailsPattern)) return
+                        continue
+                    }
+                }
+            }
+
+            // 2. Quét Bitmap tìm nút chữ nhật xanh dương có tam giác trắng (luân phiên ưu tiên nút trên và nút dưới màn hình)
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            val bmpW = bmp?.width ?: w
+            val bmpH = bmp?.height ?: h
+            val preferBottom = (attempt % 2 == 0)
             val blueRect = try {
-                bmp?.let { ScreenVisionHelper.findBluePlayButton(it) }
+                bmp?.let { ScreenVisionHelper.findBluePlayButton(it, preferBottom = preferBottom) }
             } finally {
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
             }
 
             if (blueRect != null) {
-                BotRepository.logInfo("Phát hiện nút Play xanh dương tại (${blueRect.centerX()}, ${blueRect.centerY()}), đang bấm...")
-                AccessibilityNodeExt.dispatchTap(s, blueRect.centerX(), blueRect.centerY())
+                val tx = (blueRect.centerX() * w.toFloat() / bmpW.coerceAtLeast(1)).toInt().coerceIn(1, w - 1)
+                val ty = (blueRect.centerY() * h.toFloat() / bmpH.coerceAtLeast(1)).toInt().coerceIn(1, h - 1)
+                val posLabel = if (ty > h * 0.65f) "dưới màn hình" else "phía trên"
+                BotRepository.logInfo("Phát hiện nút Play xanh dương ($posLabel) tại ($tx, $ty) [bmp ${bmpW}x${bmpH}], đang bấm...")
+                AccessibilityNodeExt.dispatchTap(s, tx, ty)
             } else {
-                // Fallback theo vị trí dưới chữ Gomu
+                // 3. Fallback luân phiên: nút Play trên (dưới chữ Gomu / 34.5%) và nút Play dưới màn hình (93% / 89%)
                 val gomuLine = lines.firstOrNull { it.normalized.contains("gomu") }
-                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
-                val tx = if (gomuLine != null) (w * 0.76).toInt() else (w * 0.76).toInt()
-                val ty = if (gomuLine != null) (gomuLine.bounds.bottom + (h * 0.045).toInt()) else (h * 0.345).toInt()
-                BotRepository.logInfo("Fallback bấm nút Play xanh dương ($tx, $ty) lần $attempt...")
+                val scaledGomuBottom = gomuLine?.let {
+                    (it.bounds.bottom * h.toFloat() / bmpH.coerceAtLeast(1)).toInt()
+                }
+                val (tx, ty, posLabel) = when ((attempt - 1) % 4) {
+                    0 -> Triple(
+                        (w * 0.76).toInt(),
+                        scaledGomuBottom?.let { it + (h * 0.055).toInt() } ?: (h * 0.345).toInt(),
+                        "trên (dưới Gomu)"
+                    )
+                    1 -> Triple((w * 0.50).toInt(), (h * 0.93).toInt(), "dưới màn hình (93%)")
+                    2 -> Triple((w * 0.76).toInt(), (h * 0.355).toInt(), "trên (35.5%)")
+                    else -> Triple((w * 0.50).toInt(), (h * 0.89).toInt(), "dưới màn hình (89%)")
+                }
+                BotRepository.logInfo("Fallback bấm nút Play xanh dương $posLabel ($tx, $ty) [màn ${w}x${h}, bmp ${bmpW}x${bmpH}] lần $attempt...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             }
 
-            // Chờ tối đa 5s xem trang chi tiết đã chuyển sang màn hình tải game chưa (tránh bấm đúp trên máy chậm)
-            val waitLeaveEnd = System.currentTimeMillis() + 5000L
-            while (coroutineContext.isActive && System.currentTimeMillis() < waitLeaveEnd) {
-                delay(600L)
-                val afterLines = ScreenOcrHelper.scanScreenLines(s)
-                val stillOnDetails = ScreenOcrHelper.findTextRectInLines(afterLines, detailsPattern) != null
-                if (!stillOnDetails) {
-                    BotRepository.logSuccess("Đã bấm nút Play, game đang bắt đầu tải...")
-                    return
-                }
-            }
+            if (waitLeaveDetailsPage(s, detailsPattern)) return
         }
         throw IllegalStateException("Bấm nút Play xanh dương không thành công.")
+    }
+
+    private suspend fun waitLeaveDetailsPage(
+        service: AccessibilityService,
+        detailsPattern: String
+    ): Boolean {
+        val waitLeaveEnd = System.currentTimeMillis() + 5000L
+        while (coroutineContext.isActive && System.currentTimeMillis() < waitLeaveEnd) {
+            delay(600L)
+            val afterLines = ScreenOcrHelper.scanScreenLines(service)
+            val stillOnDetails = ScreenOcrHelper.findTextRectInLines(afterLines, detailsPattern) != null
+            if (!stillOnDetails) {
+                BotRepository.logSuccess("Đã bấm nút Play, game đang bắt đầu tải...")
+                return true
+            }
+        }
+        return false
     }
 
     private suspend fun waitForAnimeAdventuresLobby(
