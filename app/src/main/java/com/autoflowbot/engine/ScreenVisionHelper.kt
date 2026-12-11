@@ -52,7 +52,7 @@ object ScreenVisionHelper {
                         val runWidth = lastBlueX - runStart
                         if (runWidth >= minButtonWidth) {
                             val expanded = expandBlueBox(bitmap, runStart, lastBlueX, y)
-                            if (expanded != null && (overlay == null || !Rect.intersects(overlay, expanded))) {
+                            if (expanded != null && (overlay == null || !overlay.contains(expanded.centerX(), expanded.centerY()))) {
                                 val whiteScore = countCenterWhitePixels(bitmap, expanded)
                                 if (whiteScore >= 4) {
                                     if (expanded.centerY() >= splitY) {
@@ -75,7 +75,7 @@ object ScreenVisionHelper {
             }
             if (runStart != -1 && (lastBlueX - runStart) >= minButtonWidth) {
                 val expanded = expandBlueBox(bitmap, runStart, lastBlueX, y)
-                if (expanded != null && (overlay == null || !Rect.intersects(overlay, expanded))) {
+                if (expanded != null && (overlay == null || !overlay.contains(expanded.centerX(), expanded.centerY()))) {
                     val whiteScore = countCenterWhitePixels(bitmap, expanded)
                     if (whiteScore >= 4) {
                         if (expanded.centerY() >= splitY) {
