@@ -326,24 +326,47 @@ object Stage2Runner {
                 return
             }
 
-            // Nếu Android 9/10 không hỗ trợ ACTION_IME_ENTER: CHỈ bấm gợi ý khớp CHÍNH XÁC 'anime adventures' (loại bỏ 'modded', 'codes'...)
-            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
-            val bmpW = bmp?.width ?: 0
-            val bmpH = bmp?.height ?: 0
-            if (bmp != null && !bmp.isRecycled) bmp.recycle()
+            // Nếu Android 9/10 không hỗ trợ ACTION_IME_ENTER:
+            // 1. Ưu tiên bấm node Accessibility khớp CHÍNH XÁC 'anime adventures' nằm dưới ô Search (không bị ảnh hưởng bởi PiP hay icon kính lúp)
             val (w, h) = AccessibilityNodeExt.realScreenSize(context)
-            val minSugTop = if (bmpH > 0) (bmpH * 0.09f).toInt() else (h * 0.09f).toInt()
-            val exactSuggestion = lines.firstOrNull { line ->
-                val cleaned = stripLeadingIconArtifact(line.normalized)
-                cleaned == "anime adventures" && line.bounds.top > minSugTop
+            val sugRoots = AccessibilityNodeExt.collectSearchRoots(s)
+            val exactSugNode = AccessibilityNodeExt.findNodeByTextOptions(
+                roots = sugRoots,
+                pattern = TARGET_GAME_QUERY,
+                exactOnly = true
+            )?.takeIf { node ->
+                val r = android.graphics.Rect()
+                node.getBoundsInScreen(r)
+                !r.isEmpty && !node.isEditable && r.top > (h * 0.11f).toInt()
             }
-            if (exactSuggestion != null) {
-                val (sx, sy) = scalePoint(exactSuggestion.bounds.centerX(), exactSuggestion.bounds.centerY(), bmpW, bmpH, w, h)
-                BotRepository.logInfo("Bấm đúng gợi ý tìm kiếm '${exactSuggestion.text}' ($sx, $sy)...")
-                AccessibilityNodeExt.dispatchTap(s, sx, sy)
+
+            if (exactSugNode != null) {
+                BotRepository.logInfo("Bấm đúng gợi ý Accessibility '${exactSugNode.text}'...")
+                AccessibilityNodeExt.performNodeClick(s, exactSugNode)
             } else {
-                BotRepository.logInfo("Bấm phím Enter/Search góc dưới phải bàn phím...")
-                AccessibilityNodeExt.dispatchTap(s, (w * 0.92).toInt(), (h * 0.94).toInt())
+                // 2. Quét OCR tìm đúng dòng gợi ý 'anime adventures' (bỏ ký tự kính lúp có hoặc không có dấu cách, tuyệt đối loại 'modded')
+                val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+                val bmpW = bmp?.width ?: 0
+                val bmpH = bmp?.height ?: 0
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                val minSugTop = if (bmpH > 0) (bmpH * 0.11f).toInt() else (h * 0.11f).toInt()
+                val exactSuggestion = lines.firstOrNull { line ->
+                    val cleaned = stripLeadingIconArtifact(line.normalized)
+                        .replace(Regex("^[qo0@]\\s*(?=anime adventures$)"), "")
+                        .trim()
+                    cleaned == "anime adventures" && line.bounds.top > minSugTop
+                }
+                if (exactSuggestion != null) {
+                    val (sx, sy) = scalePoint(exactSuggestion.bounds.centerX(), exactSuggestion.bounds.centerY(), bmpW, bmpH, w, h)
+                    BotRepository.logInfo("Bấm đúng gợi ý tìm kiếm '${exactSuggestion.text}' ($sx, $sy)...")
+                    AccessibilityNodeExt.dispatchTap(s, sx, sy)
+                } else {
+                    // 3. Fallback: bấm thẳng dòng gợi ý #1 ngay dưới ô Search (luôn là đúng từ khóa vừa nhập 'anime adventures')
+                    val row1X = (w * 0.42).toInt()
+                    val row1Y = (h * 0.158).toInt()
+                    BotRepository.logInfo("Bấm dòng gợi ý #1 'anime adventures' ($row1X, $row1Y)...")
+                    AccessibilityNodeExt.dispatchTap(s, row1X, row1Y)
+                }
             }
 
             // Chờ 3s xem kết quả đã hiện chưa
