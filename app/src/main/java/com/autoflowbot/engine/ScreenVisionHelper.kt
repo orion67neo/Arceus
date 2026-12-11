@@ -374,7 +374,7 @@ object ScreenVisionHelper {
         val leftBlue = edgeBlueRatio(bitmap, y1, y2, box.left, horizontal = false)
         val rightBlue = edgeBlueRatio(bitmap, y1, y2, box.right, horizontal = false)
 
-        if (topBlue < 0.55 || bottomBlue < 0.55 || leftBlue < 0.55 || rightBlue < 0.55) {
+        if (topBlue < 0.45 || bottomBlue < 0.45 || leftBlue < 0.45 || rightBlue < 0.45) {
             return 0.0
         }
 
@@ -410,10 +410,10 @@ object ScreenVisionHelper {
         val whiteRatio = whiteCount.toDouble() / total
         val colorfulRatio = colorfulCount.toDouble() / total
 
-        if (darkRatio !in 0.32..0.82) return 0.0
-        if (whiteRatio !in 0.08..0.48) return 0.0
+        if (darkRatio !in 0.32..0.88) return 0.0
+        if (whiteRatio !in 0.06..0.50) return 0.0
         // Bên trong icon Arceus chỉ có trắng/xám + nền đen, KHÔNG nhiều màu sắc sặc sỡ như icon Play/Items/Dungeon
-        if (colorfulRatio > 0.15) return 0.0
+        if (colorfulRatio > 0.12) return 0.0
 
         val borderAvg = (topBlue + bottomBlue + leftBlue + rightBlue) / 4.0
         val squareness = 1.0 - abs(1.0 - (bw.toDouble() / bh.toDouble()))
@@ -505,7 +505,7 @@ object ScreenVisionHelper {
         val r = (pixel shr 16) and 0xFF
         val g = (pixel shr 8) and 0xFF
         val b = pixel and 0xFF
-        return b >= 175 && g in 95..220 && r <= 85 && (b - r) >= 105
+        return b >= 155 && g in 85..245 && r <= 145 && (b - r) >= 45
     }
 
     internal fun isArceusDarkInterior(pixel: Int): Boolean {
@@ -521,7 +521,7 @@ object ScreenVisionHelper {
         val b = pixel and 0xFF
         val maxC = max(r, max(g, b))
         val minC = min(r, min(g, b))
-        return minC >= 150 && (maxC - minC) <= 38
+        return minC >= 145 && (maxC - minC) <= 42
     }
 
     internal fun isSaturatedColor(pixel: Int): Boolean {

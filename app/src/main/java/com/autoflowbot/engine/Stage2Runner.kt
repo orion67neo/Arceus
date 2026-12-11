@@ -629,7 +629,8 @@ object Stage2Runner {
     ) {
         // Không dùng chữ 'NEO' đứng một mình để tránh nhận nhầm tên người chơi trong lobby (ví dụ orion67neo)
         val neoPanelPattern = "Arceus Hub|Best Scripts|Gravity|Keyless|Search scripts|Script n"
-        val deadline = System.currentTimeMillis() + 30_000L
+        val deadline = System.currentTimeMillis() + 35_000L
+        var triedDefaultSpot = false
         var clickCount = 0
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
@@ -645,6 +646,30 @@ object Stage2Runner {
                 return
             }
 
+            // 1. Thử bấm trước vào vị trí mặc định quen thuộc của logo con ngựa (74.5%, 74.5%)
+            if (!triedDefaultSpot) {
+                triedDefaultSpot = true
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+                val defX = (w * 0.745).toInt()
+                val defY = (h * 0.745).toInt()
+                BotRepository.logInfo("Thử bấm vị trí mặc định logo con ngựa ($defX, $defY)...")
+                AccessibilityNodeExt.dispatchTap(s, defX, defY)
+
+                val verifyDefaultEnd = System.currentTimeMillis() + 3500L
+                while (coroutineContext.isActive && System.currentTimeMillis() < verifyDefaultEnd) {
+                    val verifyLines = ScreenOcrHelper.scanScreenLines(s)
+                    if (ScreenOcrHelper.findTextRectInLines(verifyLines, neoPanelPattern) != null) {
+                        BotRepository.logSuccess("Xác nhận đã mở bảng giao diện Arceus X NEO từ vị trí mặc định!")
+                        return
+                    }
+                    delay(500L)
+                }
+                BotRepository.logInfo("Vị trí mặc định chưa mở được NEO, chuyển sang quét toàn màn hình tìm logo con ngựa...")
+                continue
+            }
+
+            // 2. Quét toàn màn hình tìm logo con ngựa trắng viền xanh ở bất kỳ đâu (không bấm lung tung)
             val iconRect = try {
                 bmp?.let { ScreenVisionHelper.findArceusFloatingIcon(it, lines) }
             } finally {
@@ -656,7 +681,7 @@ object Stage2Runner {
                 val (w, h) = AccessibilityNodeExt.realScreenSize(context)
                 val (tx, ty) = scalePoint(iconRect.centerX(), iconRect.centerY(), bmpW, bmpH, w, h)
                 BotRepository.logInfo(
-                    "Tìm thấy logo Arceus (con ngựa trắng viền xanh) tại ($tx, $ty), kích thước ${iconRect.width()}x${iconRect.height()}, bấm lần $clickCount..."
+                    "Quét thấy logo Arceus (con ngựa trắng viền xanh) tại ($tx, $ty), kích thước ${iconRect.width()}x${iconRect.height()}, bấm lần $clickCount..."
                 )
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
 
