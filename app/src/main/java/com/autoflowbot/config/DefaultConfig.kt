@@ -5,7 +5,7 @@ package com.autoflowbot.config
  * Chỉnh sửa các hằng số tại đây trước khi build APK để cài sang máy mới chạy ngay.
  */
 object DefaultConfig {
-    const val DEFAULT_CONFIG_VERSION: Int = 35
+    const val DEFAULT_CONFIG_VERSION: Int = 36
 
     const val DEFAULT_REMOTE_CONFIG_URL: String =
         "https://raw.githubusercontent.com/orion67neo/Arceus/main/bot-config.json"

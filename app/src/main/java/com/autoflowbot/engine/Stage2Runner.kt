@@ -283,12 +283,12 @@ object Stage2Runner {
         context: Context,
         serviceProvider: () -> AccessibilityService?
     ) {
-        val resultPattern = "By Gomu|Items For You|UPD"
-        val deadline = System.currentTimeMillis() + 30_000L
+        val deadline = System.currentTimeMillis() + 60_000L
+        var sugAttempt = 0
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             val s = requireService(serviceProvider)
-            if (verifyAnyPresent(s, resultPattern)) {
+            if (isOnSearchResultsPage(context, s)) {
                 BotRepository.logSuccess("Đã hiện danh sách kết quả tìm kiếm Anime Adventures.")
                 return
             }
@@ -311,75 +311,150 @@ object Stage2Runner {
                     editNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
                 }
             } else {
-                // Nếu Roblox chưa mở EditText, chạm vào ô Search trên cùng
+                // Chỉ chạm ô Search khi CHẮC CHẮN không ở trang kết quả (tránh vòng lặp: vào kết quả rồi lại bấm quay về ô Search)
+                delay(800L)
+                if (isOnSearchResultsPage(context, s)) {
+                    BotRepository.logSuccess("Đã hiện danh sách kết quả tìm kiếm Anime Adventures.")
+                    return
+                }
                 val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+                BotRepository.logInfo("Chưa thấy ô nhập Search, chạm vào ô Search trên cùng...")
                 AccessibilityNodeExt.dispatchTap(s, (w * 0.40).toInt(), (h * 0.06).toInt())
-                delay(500L)
+                delay(700L)
                 continue
             }
 
             delay(1200L)
 
             // Kiểm tra đã ra kết quả chưa
-            if (verifyAnyPresent(s, resultPattern)) {
+            if (isOnSearchResultsPage(context, s)) {
                 BotRepository.logSuccess("Đã hiện danh sách kết quả tìm kiếm Anime Adventures.")
                 return
             }
+            sugAttempt++
+            val fieldRect = android.graphics.Rect().also { editNode.getBoundsInScreen(it) }
 
             // Nếu Android 9/10 không hỗ trợ ACTION_IME_ENTER:
             // 1. Ưu tiên bấm node Accessibility khớp CHÍNH XÁC 'anime adventures' nằm dưới ô Search (không bị ảnh hưởng bởi PiP hay icon kính lúp)
             val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+            // Đáy ô Search thật (toạ độ màn hình) để chỉ chọn gợi ý nằm PHÍA DƯỚI ô nhập (không dùng ngưỡng % cống cứng)
+            val fieldBottom = if (!fieldRect.isEmpty && fieldRect.bottom < h / 3) fieldRect.bottom else (h * 0.085f).toInt()
+            val fieldHeight = if (!fieldRect.isEmpty && fieldRect.height() in 20..(h / 8)) fieldRect.height() else (h * 0.045f).toInt()
+
+            // 1. Node Accessibility khớp CHÍNH XÁC 'anime adventures', duyệt nhiều kết quả (bỏ qua chính ô nhập)
             val sugRoots = AccessibilityNodeExt.collectSearchRoots(s)
-            val exactSugNode = AccessibilityNodeExt.findNodeByTextOptions(
-                roots = sugRoots,
-                pattern = TARGET_GAME_QUERY,
-                exactOnly = true
-            )?.takeIf { node ->
-                val r = android.graphics.Rect()
-                node.getBoundsInScreen(r)
-                !r.isEmpty && !node.isEditable && r.top > (h * 0.11f).toInt()
+            var exactSugNode: AccessibilityNodeInfo? = null
+            for (idx in 0..5) {
+                val n = AccessibilityNodeExt.findNodeByTextOptions(
+                    roots = sugRoots,
+                    pattern = TARGET_GAME_QUERY,
+                    index = idx,
+                    exactOnly = true
+                ) ?: break
+                val r = android.graphics.Rect().also { n.getBoundsInScreen(it) }
+                if (!r.isEmpty && !n.isEditable && r.centerY() > fieldBottom) {
+                    exactSugNode = n
+                    break
+                }
             }
 
-            if (exactSugNode != null) {
-                BotRepository.logInfo("Bấm đúng gợi ý Accessibility '${exactSugNode.text}'...")
-                AccessibilityNodeExt.performNodeClick(s, exactSugNode)
-            } else {
-                // 2. Quét OCR tìm đúng dòng gợi ý 'anime adventures' (bỏ ký tự kính lúp có hoặc không có dấu cách, tuyệt đối loại 'modded')
-                val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
-                val bmpW = bmp?.width ?: 0
-                val bmpH = bmp?.height ?: 0
-                if (bmp != null && !bmp.isRecycled) bmp.recycle()
-                val minSugTop = if (bmpH > 0) (bmpH * 0.11f).toInt() else (h * 0.11f).toInt()
-                val exactSuggestion = lines.firstOrNull { line ->
+            // 2. OCR: dòng 'anime adventures' nằm dưới ô Search (bỏ icon kính lúp đọc nhầm, loại 'modded'/'adventure s'...)
+            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            val bmpW = bmp?.width ?: 0
+            val bmpH = bmp?.height ?: 0
+            if (bmp != null && !bmp.isRecycled) bmp.recycle()
+            val exactSuggestion = lines
+                .filter { line ->
                     val cleaned = stripLeadingIconArtifact(line.normalized)
                         .replace(Regex("^[qo0@]\\s*(?=anime adventures$)"), "")
                         .trim()
-                    cleaned == "anime adventures" && line.bounds.top > minSugTop
+                    val (_, cy) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
+                    cleaned == "anime adventures" && cy > fieldBottom
                 }
-                if (exactSuggestion != null) {
+                .minByOrNull { it.bounds.top }
+
+            // Tâm dòng gợi ý #1 ước lượng theo hình học: ngay dưới ô Search ~1.2 lần chiều cao ô
+            val row1GeoY = (fieldBottom + (fieldHeight * 1.2f).toInt()).coerceIn((h * 0.08f).toInt(), (h * 0.30f).toInt())
+
+            val method = (sugAttempt - 1) % 4
+            when {
+                exactSugNode != null && method == 0 -> {
+                    BotRepository.logInfo("Bấm gợi ý 'anime adventures' qua Accessibility (lần $sugAttempt)...")
+                    AccessibilityNodeExt.performNodeClick(s, exactSugNode)
+                }
+                exactSuggestion != null && method <= 1 -> {
                     val (sx, sy) = scalePoint(exactSuggestion.bounds.centerX(), exactSuggestion.bounds.centerY(), bmpW, bmpH, w, h)
-                    BotRepository.logInfo("Bấm đúng gợi ý tìm kiếm '${exactSuggestion.text}' ($sx, $sy)...")
+                    BotRepository.logInfo("Bấm đúng dòng gợi ý OCR '${exactSuggestion.text}' ($sx, $sy) (lần $sugAttempt)...")
                     AccessibilityNodeExt.dispatchTap(s, sx, sy)
-                } else {
-                    // 3. Fallback: bấm thẳng dòng gợi ý #1 ngay dưới ô Search (luôn là đúng từ khóa vừa nhập 'anime adventures')
-                    val row1X = (w * 0.42).toInt()
-                    val row1Y = (h * 0.158).toInt()
-                    BotRepository.logInfo("Bấm dòng gợi ý #1 'anime adventures' ($row1X, $row1Y)...")
-                    AccessibilityNodeExt.dispatchTap(s, row1X, row1Y)
+                }
+                method == 2 && Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> {
+                    // Android 9/10: gửi lại nội dung có ký tự xuống dòng để Roblox tự submit tìm kiếm
+                    BotRepository.logInfo("Gửi Enter bằng ký tự xuống dòng vào ô Search (lần $sugAttempt)...")
+                    AccessibilityNodeExt.performInputText(editNode, TARGET_GAME_QUERY + "\n")
+                    delay(500L)
+                    // Nếu Roblox không submit mà giữ ký tự xuống dòng -> trả lại đúng từ khóa
+                    val refreshed = AccessibilityNodeExt.findEditableNode(
+                        AccessibilityNodeExt.collectSearchRoots(s), null, "Search|Tìm kiếm", 0
+                    )
+                    val txt = refreshed?.text?.toString().orEmpty()
+                    if (refreshed != null && txt.contains("\n")) {
+                        AccessibilityNodeExt.performInputText(refreshed, TARGET_GAME_QUERY)
+                    }
+                }
+                else -> {
+                    // Fallback hình học: bấm vào phần CHỮ của dòng gợi ý #1 (x ~28%), dịch nhẹ y mỗi lần
+                    val yOffsets = listOf(0, -(fieldHeight / 4), fieldHeight / 4)
+                    val ty = (exactSuggestion?.let {
+                        scalePoint(it.bounds.centerX(), it.bounds.centerY(), bmpW, bmpH, w, h).second
+                    } ?: row1GeoY) + yOffsets[(sugAttempt / 4) % yOffsets.size]
+                    val tx = (w * 0.28).toInt()
+                    BotRepository.logInfo("Bấm dòng gợi ý #1 'anime adventures' ($tx, $ty) [ô Search đáy=$fieldBottom] (lần $sugAttempt)...")
+                    AccessibilityNodeExt.dispatchTap(s, tx, ty)
                 }
             }
 
-            // Chờ 3s xem kết quả đã hiện chưa
-            val waitRes = System.currentTimeMillis() + 3500L
+            // Chờ tối đa 7s xem đã sang trang kết quả chưa (Roblox tải ảnh game khá chậm)
+            val waitRes = System.currentTimeMillis() + 7000L
             while (coroutineContext.isActive && System.currentTimeMillis() < waitRes) {
-                if (verifyAnyPresent(s, resultPattern)) {
+                delay(700L)
+                if (isOnSearchResultsPage(context, s)) {
                     BotRepository.logSuccess("Đã hiện kết quả tìm kiếm Anime Adventures.")
                     return
                 }
-                delay(450L)
             }
         }
         throw IllegalStateException("Không tải được kết quả tìm kiếm cho '$TARGET_GAME_QUERY'.")
+    }
+
+    /**
+     * Nhận diện trang KẾT QUẢ tìm kiếm Roblox (khác trang gợi ý):
+     * - Có tab 'People' / 'Games' ở phần trên, hoặc 'By Gomu' / 'Items For You' / 'UPD'
+     * - Và KHÔNG còn danh sách gợi ý ('anime adventure modded', 'anime defenders x', 'Cancel')
+     */
+    private suspend fun isOnSearchResultsPage(context: Context, service: AccessibilityService): Boolean {
+        val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(service)
+        val bmpH = bmp?.height ?: 0
+        if (bmp != null && !bmp.isRecycled) bmp.recycle()
+        val (_, h) = AccessibilityNodeExt.realScreenSize(context)
+        val topLimit = if (bmpH > 0) (bmpH * 0.30f).toInt() else (h * 0.30f).toInt()
+
+        val suggestionMarkers = lines.count { line ->
+            val n = stripLeadingIconArtifact(line.normalized)
+            n.contains("modded") || n == "anime defenders x" || n == "anime adventure s" ||
+                n == "anime adventure" || n == "cancel" || n == "try searching for"
+        }
+        if (suggestionMarkers >= 2) return false
+
+        val hasTabs = lines.any { line ->
+            val n = stripLeadingIconArtifact(line.normalized)
+            (matchesWholeWord(n, "people") || n == "games" || n.startsWith("games ")) &&
+                line.bounds.top < topLimit
+        }
+        val hasResultText = ScreenOcrHelper.findTextRectInLines(lines, "By Gomu|Items For You|UPD") != null
+        if (hasTabs || hasResultText) return true
+
+        val roots = AccessibilityNodeExt.collectSearchRoots(service)
+        return AccessibilityNodeExt.findNodeByTextOptions(roots, "By Gomu|Items For You|People") != null
     }
 
     private suspend fun openAnimeAdventuresDetails(
