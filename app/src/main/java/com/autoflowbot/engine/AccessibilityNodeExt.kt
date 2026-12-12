@@ -291,6 +291,14 @@ object AccessibilityNodeExt {
         service: AccessibilityService,
         node: AccessibilityNodeInfo
     ): Boolean {
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        if (!rect.isEmpty && rect.centerX() >= 0 && rect.centerY() >= 0) {
+            if (com.autoflowbot.service.FloatingLogOverlayManager.ensureClearOfPoint(rect.centerX(), rect.centerY())) {
+                kotlinx.coroutines.delay(140L)
+            }
+        }
+
         var current: AccessibilityNodeInfo? = node
         var depth = 0
         while (current != null && depth <= 5) {
@@ -303,8 +311,6 @@ object AccessibilityNodeExt {
             depth++
         }
 
-        val rect = Rect()
-        node.getBoundsInScreen(rect)
         if (!rect.isEmpty && rect.centerX() >= 0 && rect.centerY() >= 0) {
             return dispatchTap(service, rect.centerX(), rect.centerY())
         }

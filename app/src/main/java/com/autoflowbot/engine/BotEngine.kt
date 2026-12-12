@@ -1198,7 +1198,13 @@ object BotEngine {
                 val continueBtn = AccessibilityNodeExt.findNodeByTextOptions(rootsNow, continueBrowserPattern)
                 if (continueBtn != null) {
                     BotRepository.logInfo("Thấy nút Tiếp tục trong trình duyệt, đang bấm...")
-                    AccessibilityNodeExt.performNodeClick(service, continueBtn)
+                    val btnRect = android.graphics.Rect()
+                    continueBtn.getBoundsInScreen(btnRect)
+                    if (!btnRect.isEmpty && btnRect.centerX() >= 0 && btnRect.centerY() >= 0) {
+                        AccessibilityNodeExt.dispatchTap(service, btnRect.centerX(), btnRect.centerY())
+                    } else {
+                        AccessibilityNodeExt.performNodeClick(service, continueBtn)
+                    }
                     delay(2500L)
                     rootsNow = AccessibilityNodeExt.collectSearchRoots(service)
                 }
@@ -1263,7 +1269,13 @@ object BotEngine {
                     val continueAfter = AccessibilityNodeExt.findNodeByTextOptions(checkRoots, continueBrowserPattern)
                     if (continueAfter != null) {
                         BotRepository.logInfo("Sau đăng nhập thấy nút Tiếp tục trong trình duyệt, đang bấm...")
-                        AccessibilityNodeExt.performNodeClick(service, continueAfter)
+                        val afterRect = android.graphics.Rect()
+                        continueAfter.getBoundsInScreen(afterRect)
+                        if (!afterRect.isEmpty && afterRect.centerX() >= 0 && afterRect.centerY() >= 0) {
+                            AccessibilityNodeExt.dispatchTap(service, afterRect.centerX(), afterRect.centerY())
+                        } else {
+                            AccessibilityNodeExt.performNodeClick(service, continueAfter)
+                        }
                         delay(2500L)
                         val afterContinueRoots = AccessibilityNodeExt.collectSearchRoots(service)
                         if (isOnLoggedInHome(afterContinueRoots)) {
