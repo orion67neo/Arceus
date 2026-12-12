@@ -1251,14 +1251,35 @@ object BotEngine {
                 BotRepository.logWarn("Chưa thấy ô nhập Mật khẩu trên web (lần $attempt).")
             }
 
-            val rootsSubmit = AccessibilityNodeExt.collectSearchRoots(service)
-            val loginBtn = AccessibilityNodeExt.findNodeByTextOptions(
+            var rootsSubmit = AccessibilityNodeExt.collectSearchRoots(service)
+            var loginBtn = AccessibilityNodeExt.findNodeByTextOptions(
                 roots = rootsSubmit,
                 pattern = "Đăng nhập|Log In|Sign In",
                 index = -1
             )
+            if (loginBtn == null) {
+                val hasIme = runCatching {
+                    service.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                }.getOrDefault(false)
+                if (hasIme) {
+                    service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                    delay(500L)
+                    rootsSubmit = AccessibilityNodeExt.collectSearchRoots(service)
+                    loginBtn = AccessibilityNodeExt.findNodeByTextOptions(
+                        roots = rootsSubmit,
+                        pattern = "Đăng nhập|Log In|Sign In",
+                        index = -1
+                    )
+                }
+            }
             if (loginBtn != null) {
-                AccessibilityNodeExt.performNodeClick(service, loginBtn)
+                val loginRect = android.graphics.Rect()
+                loginBtn.getBoundsInScreen(loginRect)
+                if (!loginRect.isEmpty && loginRect.centerX() >= 0 && loginRect.centerY() >= 0) {
+                    AccessibilityNodeExt.dispatchTap(service, loginRect.centerX(), loginRect.centerY())
+                } else {
+                    AccessibilityNodeExt.performNodeClick(service, loginBtn)
+                }
             }
 
             // Chờ tối đa 12s để theo dõi phản hồi sau khi bấm Đăng nhập
