@@ -36,7 +36,8 @@ object Stage2Runner {
     private const val MAX_GAME_JOIN_RESTARTS = 3
 
     private val lobbyMenuKeywords = listOf(
-        "units", "store", "items", "play", "trade", "summon", "dungeon", "servers"
+        "units", "store", "items", "play", "trade", "summon", "dungeon", "servers",
+        "quests", "guild", "profile", "areas"
     )
     private val bigFrootKeywords = listOf(
         "bigfroot", "announcements", "status", "stats", "account",
@@ -57,28 +58,38 @@ object Stage2Runner {
         }
 
         // Kiểm tra nhanh: nếu đang ở sẵn trong lobby Anime Adventures, bảng NEO hoặc BigFroot thì nhảy thẳng tới bước tương ứng
+        // Chờ tối đa ~6s qua giai đoạn xoay màn hình dọc -> ngang để tránh đọc nhầm khung hình đen trống
         var enteredGameLobby = false
         var bigFrootAlreadyOpen = false
         val initialService = requireService(serviceProvider)
         ApkInstallerHelper.launchTargetApp(initialService, ROBLOX_PACKAGE) ||
             ApkInstallerHelper.launchTargetApp(context, ROBLOX_PACKAGE)
-        delay(1200L)
-        val preLines = ScreenOcrHelper.scanScreenLines(initialService)
-        val preBigFrootCount = bigFrootKeywords.count { kw ->
-            preLines.any { line -> line.normalized == kw || line.normalized.contains(kw) }
-        }
-        val preMenuCount = countWholeWordMatches(preLines, lobbyMenuKeywords)
-        val preNeoOpen = ScreenOcrHelper.findTextRectInLines(
-            preLines,
-            "Arceus Hub|Best Scripts|Keyless|Search scripts|Script n"
-        ) != null
-        if (preBigFrootCount >= 3) {
-            BotRepository.logSuccess("Phát hiện bảng BigFroot đã mở sẵn, nhảy thẳng tới bước kéo tìm Settings!")
-            enteredGameLobby = true
-            bigFrootAlreadyOpen = true
-        } else if (preMenuCount >= 4 || preNeoOpen) {
-            BotRepository.logSuccess("Phát hiện đang ở sẵn lobby Anime Adventures / bảng NEO ($preMenuCount/8 mục), nhảy thẳng tới bước 9!")
-            enteredGameLobby = true
+        val homeQuickPattern = "For you|Recommended For You|Add Friends|Charts|Avatar"
+        for (preCheck in 1..6) {
+            delay(1000L)
+            val preLines = ScreenOcrHelper.scanScreenLines(initialService)
+            if (preLines.isEmpty()) continue
+
+            val preBigFrootCount = bigFrootKeywords.count { kw ->
+                preLines.any { line -> line.normalized == kw || line.normalized.contains(kw) }
+            }
+            val preMenuCount = countWholeWordMatches(preLines, lobbyMenuKeywords)
+            val preNeoOpen = ScreenOcrHelper.findTextRectInLines(
+                preLines,
+                "Arceus Hub|Best Scripts|Keyless|Search scripts|Script n"
+            ) != null
+            if (preBigFrootCount >= 3) {
+                BotRepository.logSuccess("Phát hiện bảng BigFroot đã mở sẵn, nhảy thẳng tới bước kéo tìm Settings!")
+                enteredGameLobby = true
+                bigFrootAlreadyOpen = true
+                break
+            } else if (preMenuCount >= 4 || preNeoOpen) {
+                BotRepository.logSuccess("Phát hiện đang ở sẵn lobby Anime Adventures / bảng NEO ($preMenuCount mục), nhảy thẳng tới bước 9!")
+                enteredGameLobby = true
+                break
+            } else if (ScreenOcrHelper.findTextRectInLines(preLines, homeQuickPattern) != null) {
+                break
+            }
         }
 
         // Bước 1–8: Vòng lặp vào Roblox -> tìm game -> bấm Play -> đợi lobby (tối đa 15 phút, quá thì restart Roblox)
@@ -386,6 +397,7 @@ object Stage2Runner {
                 .coerceAtMost((h * 0.165f).toInt())
 
             val method = (sugAttempt - 1) % 4
+            var tappedRowY: Int? = null
             when {
                 exactSuggestion != null && (method == 0 || method == 1) -> {
                     val (_, sy) = scalePoint(exactSuggestion.bounds.centerX(), exactSuggestion.bounds.centerY(), bmpW, bmpH, w, h)
@@ -393,10 +405,12 @@ object Stage2Runner {
                     val tx = (w * 0.72).toInt()
                     BotRepository.logInfo("Bấm đúng dòng gợi ý OCR '${exactSuggestion.text}' ($tx, $sy) (lần $sugAttempt)...")
                     AccessibilityNodeExt.dispatchTap(s, tx, sy)
+                    tappedRowY = sy
                 }
                 exactSugNode != null && method == 0 -> {
                     BotRepository.logInfo("Bấm gợi ý 'anime adventures' qua Accessibility (lần $sugAttempt)...")
                     AccessibilityNodeExt.performNodeClick(s, exactSugNode)
+                    tappedRowY = row1GeoY
                 }
                 method == 3 -> {
                     // Dự phòng bấm phím Enter/Search góc dưới phải bàn phím (khi bàn phím ảo đang mở)
@@ -414,6 +428,22 @@ object Stage2Runner {
                     val tx = (w * 0.72).toInt()
                     BotRepository.logInfo("Bấm dòng gợi ý #1 'anime adventures' ($tx, $ty) [ô Search đáy=$fieldBottom] (lần $sugAttempt)...")
                     AccessibilityNodeExt.dispatchTap(s, tx, ty)
+                    tappedRowY = ty
+                }
+            }
+
+            // Nếu vừa bấm dòng #1 mà vẫn còn trên trang gợi ý ('Cancel'), bấm thêm lần 2 vào phần chữ (40%, tappedRowY) phòng trường hợp lần 1 chỉ bôi xám dòng
+            if (tappedRowY != null) {
+                delay(350L)
+                if (isOnSearchResultsPage(context, s)) {
+                    BotRepository.logSuccess("Đã hiện kết quả tìm kiếm Anime Adventures.")
+                    return
+                }
+                val afterSugLines = ScreenOcrHelper.scanScreenLines(s)
+                if (ScreenOcrHelper.findTextRectInLines(afterSugLines, "Cancel|Hủy") != null) {
+                    val textX = (w * 0.40).toInt()
+                    BotRepository.logInfo("Dòng gợi ý #1 mới chỉ bôi sáng, bấm xác nhận thêm ($textX, $tappedRowY)...")
+                    AccessibilityNodeExt.dispatchTap(s, textX, tappedRowY)
                 }
             }
 
