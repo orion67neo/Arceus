@@ -358,56 +358,50 @@ object Stage2Runner {
                 }
             }
 
-            // 2. OCR: dòng 'anime adventures' nằm dưới ô Search (bỏ icon kính lúp đọc nhầm, loại 'modded'/'adventure s'...)
+            // 2. OCR: dòng 'anime adventures' nằm dưới ô Search (chấp nhận mọi 1-2 ký tự icon kính lúp như Q/O/9/8/C ở đầu, tuyệt đối loại 'modded'/'adventure s'...)
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
             if (bmp != null && !bmp.isRecycled) bmp.recycle()
+            val exactSugRegex = Regex("^(?:\\S{1,2}\\s+)?anime adventures$")
             val exactSuggestion = lines
                 .filter { line ->
-                    val cleaned = stripLeadingIconArtifact(line.normalized)
-                        .replace(Regex("^[qo0@]\\s*(?=anime adventures$)"), "")
-                        .trim()
+                    val norm = line.normalized.trim()
                     val (_, cy) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
-                    cleaned == "anime adventures" && cy > fieldBottom
+                    exactSugRegex.matches(norm) && cy > fieldBottom
                 }
                 .minByOrNull { it.bounds.top }
 
-            // Tâm dòng gợi ý #1 ước lượng theo hình học: ngay dưới ô Search ~1.2 lần chiều cao ô
-            val row1GeoY = (fieldBottom + (fieldHeight * 1.2f).toInt()).coerceIn((h * 0.08f).toInt(), (h * 0.30f).toInt())
+            // Tâm dòng gợi ý #1 thực tế (có thanh trạng thái): y ≈ 16.0% chiều cao màn hình (256px trên màn 1600)
+            val row1GeoY = (fieldBottom + (fieldHeight * 1.6f).toInt())
+                .coerceAtLeast((h * 0.158f).toInt())
+                .coerceAtMost((h * 0.22f).toInt())
 
             val method = (sugAttempt - 1) % 4
             when {
-                exactSugNode != null && method == 0 -> {
-                    BotRepository.logInfo("Bấm gợi ý 'anime adventures' qua Accessibility (lần $sugAttempt)...")
-                    AccessibilityNodeExt.performNodeClick(s, exactSugNode)
-                }
-                exactSuggestion != null && method <= 1 -> {
+                exactSuggestion != null && (method == 0 || method == 1) -> {
                     val (sx, sy) = scalePoint(exactSuggestion.bounds.centerX(), exactSuggestion.bounds.centerY(), bmpW, bmpH, w, h)
                     BotRepository.logInfo("Bấm đúng dòng gợi ý OCR '${exactSuggestion.text}' ($sx, $sy) (lần $sugAttempt)...")
                     AccessibilityNodeExt.dispatchTap(s, sx, sy)
                 }
-                method == 2 && Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> {
-                    // Android 9/10: gửi lại nội dung có ký tự xuống dòng để Roblox tự submit tìm kiếm
-                    BotRepository.logInfo("Gửi Enter bằng ký tự xuống dòng vào ô Search (lần $sugAttempt)...")
-                    AccessibilityNodeExt.performInputText(editNode, TARGET_GAME_QUERY + "\n")
-                    delay(500L)
-                    // Nếu Roblox không submit mà giữ ký tự xuống dòng -> trả lại đúng từ khóa
-                    val refreshed = AccessibilityNodeExt.findEditableNode(
-                        AccessibilityNodeExt.collectSearchRoots(s), null, "Search|Tìm kiếm", 0
-                    )
-                    val txt = refreshed?.text?.toString().orEmpty()
-                    if (refreshed != null && txt.contains("\n")) {
-                        AccessibilityNodeExt.performInputText(refreshed, TARGET_GAME_QUERY)
-                    }
+                exactSugNode != null && method == 0 -> {
+                    BotRepository.logInfo("Bấm gợi ý 'anime adventures' qua Accessibility (lần $sugAttempt)...")
+                    AccessibilityNodeExt.performNodeClick(s, exactSugNode)
+                }
+                method == 3 -> {
+                    // Dự phòng bấm phím Enter/Search góc dưới phải bàn phím (khi bàn phím ảo đang mở)
+                    val ex = (w * 0.92).toInt()
+                    val ey = (h * 0.94).toInt()
+                    BotRepository.logInfo("Thử bấm phím Enter/Search bàn phím ($ex, $ey) (lần $sugAttempt)...")
+                    AccessibilityNodeExt.dispatchTap(s, ex, ey)
                 }
                 else -> {
-                    // Fallback hình học: bấm vào phần CHỮ của dòng gợi ý #1 (x ~28%), dịch nhẹ y mỗi lần
-                    val yOffsets = listOf(0, -(fieldHeight / 4), fieldHeight / 4)
+                    // Fallback hình học: bấm trúng dòng gợi ý #1 (~16.0%..16.8% chiều cao, tức 256..268px trên màn 1600)
+                    val yOffsets = listOf(0, (h * 0.008f).toInt(), -(h * 0.008f).toInt())
                     val ty = (exactSuggestion?.let {
                         scalePoint(it.bounds.centerX(), it.bounds.centerY(), bmpW, bmpH, w, h).second
-                    } ?: row1GeoY) + yOffsets[(sugAttempt / 4) % yOffsets.size]
-                    val tx = (w * 0.28).toInt()
+                    } ?: row1GeoY) + yOffsets[sugAttempt % yOffsets.size]
+                    val tx = (w * 0.30).toInt()
                     BotRepository.logInfo("Bấm dòng gợi ý #1 'anime adventures' ($tx, $ty) [ô Search đáy=$fieldBottom] (lần $sugAttempt)...")
                     AccessibilityNodeExt.dispatchTap(s, tx, ty)
                 }
