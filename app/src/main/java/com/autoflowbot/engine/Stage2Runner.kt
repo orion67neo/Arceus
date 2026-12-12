@@ -372,9 +372,9 @@ object Stage2Runner {
                 }
                 .minByOrNull { it.bounds.top }
 
-            // Tâm dòng gợi ý #1 thực tế (có thanh trạng thái): y ≈ 16.0% chiều cao màn hình (256px trên màn 1600)
-            val row1GeoY = (fieldBottom + (fieldHeight * 1.6f).toInt())
-                .coerceAtLeast((h * 0.158f).toInt())
+            // Tâm dòng gợi ý #1 thực tế (đo từ ảnh thật: y = 16.4%..17.2%, tâm 16.8% = 269px trên màn 1600)
+            val row1GeoY = (h * 0.168f).toInt()
+                .coerceAtLeast(fieldBottom + (fieldHeight * 1.5f).toInt())
                 .coerceAtMost((h * 0.22f).toInt())
 
             val method = (sugAttempt - 1) % 4
@@ -396,12 +396,12 @@ object Stage2Runner {
                     AccessibilityNodeExt.dispatchTap(s, ex, ey)
                 }
                 else -> {
-                    // Fallback hình học: bấm trúng dòng gợi ý #1 (~16.0%..16.8% chiều cao, tức 256..268px trên màn 1600)
-                    val yOffsets = listOf(0, (h * 0.008f).toInt(), -(h * 0.008f).toInt())
+                    // Fallback hình học: bấm đúng tâm dòng #1 (16.8% = 269px, thử thêm +16px và +32px; dùng x=72% tránh khung PiP bên trái)
+                    val yOffsets = listOf(0, (h * 0.010f).toInt(), (h * 0.020f).toInt())
                     val ty = (exactSuggestion?.let {
                         scalePoint(it.bounds.centerX(), it.bounds.centerY(), bmpW, bmpH, w, h).second
                     } ?: row1GeoY) + yOffsets[sugAttempt % yOffsets.size]
-                    val tx = (w * 0.30).toInt()
+                    val tx = (w * 0.72).toInt()
                     BotRepository.logInfo("Bấm dòng gợi ý #1 'anime adventures' ($tx, $ty) [ô Search đáy=$fieldBottom] (lần $sugAttempt)...")
                     AccessibilityNodeExt.dispatchTap(s, tx, ty)
                 }

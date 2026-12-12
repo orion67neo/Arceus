@@ -401,7 +401,7 @@ class FloatingLogOverlayManager(private val context: Context) {
         val h = if (view.height > 0) view.height else dp(240)
         val left = if (loc[0] > 0 || loc[1] > 0) loc[0] else params.x
         val top = if (loc[0] > 0 || loc[1] > 0) loc[1] else params.y
-        activeOverlayBounds = Rect(left - 24, top - 24, left + w + 24, top + h + 24)
+        activeOverlayBounds = Rect(left - 4, top - 4, left + w + 4, top + h + 4)
     }
 
     companion object {
@@ -418,7 +418,7 @@ class FloatingLogOverlayManager(private val context: Context) {
                 val rect = runCatching {
                     val loc = IntArray(2)
                     view.getLocationOnScreen(loc)
-                    Rect(loc[0] - 24, loc[1] - 24, loc[0] + view.width + 24, loc[1] + view.height + 24)
+                    Rect(loc[0] - 4, loc[1] - 4, loc[0] + view.width + 4, loc[1] + view.height + 4)
                 }.getOrNull()
                 if (rect != null) {
                     activeOverlayBounds = rect
