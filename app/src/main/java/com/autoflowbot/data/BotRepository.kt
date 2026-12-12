@@ -134,7 +134,8 @@ object BotRepository {
                 startStage = (prefs[KEY_START_STAGE] ?: 1).coerceIn(1, 2),
                 savedAccounts = decodeSavedAccounts(prefs[KEY_SAVED_ACCOUNTS_JSON])
                     .ifEmpty { readAccountsBackupFile() },
-                accountServerUrl = prefs[KEY_ACCOUNT_SERVER_URL] ?: "",
+                accountServerUrl = (prefs[KEY_ACCOUNT_SERVER_URL] ?: "")
+                    .ifBlank { DefaultConfig.DEFAULT_ACCOUNT_SERVER_URL },
                 accountServerApiKey = prefs[KEY_ACCOUNT_SERVER_API_KEY] ?: "",
                 stepsJson = if (needsBundledStepsUpgrade) {
                     DefaultConfig.DEFAULT_STEPS_JSON
