@@ -160,7 +160,7 @@ object Stage2Runner {
 
             // 18. Chờ bảng đen pha cam BigFroot hiện đầy đủ
             stageStep(18, "Đợi bảng BigFroot (đen/cam) hiện đầy đủ", waitIfPaused)
-            waitForBigFrootPanel(serviceProvider)
+            waitForBigFrootPanel(context, serviceProvider)
         }
 
         // 19–20. Kéo thanh công cụ bên trái xuống tìm Settings và bấm
@@ -1225,15 +1225,22 @@ object Stage2Runner {
     }
 
     private suspend fun waitForBigFrootPanel(
+        context: Context,
         serviceProvider: () -> AccessibilityService?
     ) {
         val deadline = System.currentTimeMillis() + 180_000L // Tối đa 3 phút vì script có thể tải hơi lâu
         var pollCount = 0
+        var pillFirstSeenAt = 0L
+        var lastPillTapAt = 0L
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             pollCount++
             val s = requireService(serviceProvider)
-            val lines = ScreenOcrHelper.scanScreenLines(s)
+            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            val bmpW = bmp?.width ?: 0
+            val bmpH = bmp?.height ?: 0
+            if (bmp != null && !bmp.isRecycled) bmp.recycle()
+
             val matched = bigFrootKeywords.filter { kw ->
                 lines.any { line -> line.normalized == kw || line.normalized.contains(kw) }
             }
@@ -1248,6 +1255,39 @@ object Stage2Runner {
                 if (confirmMatched >= 3) {
                     BotRepository.logSuccess("Xác nhận bảng BigFroot (đen/cam) đã hiện hoàn chỉnh!")
                     return
+                }
+            } else {
+                val isBuilding = ScreenOcrHelper.findTextRectInLines(lines, "building game|elements") != null
+                if (isBuilding) {
+                    pillFirstSeenAt = 0L
+                } else {
+                    val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+                    val refH = if (bmpH > 0) bmpH else h
+                    val topPillLine = lines.firstOrNull { line ->
+                        line.normalized.contains("bigfroot") &&
+                            line.bounds.centerY() < (refH * 0.25f).toInt()
+                    }
+                    if (topPillLine != null) {
+                        val now = System.currentTimeMillis()
+                        if (pillFirstSeenAt == 0L) pillFirstSeenAt = now
+                        if (now - pillFirstSeenAt >= 8_000L && now - lastPillTapAt >= 6_000L) {
+                            val (tx, ty) = scalePoint(
+                                topPillLine.bounds.centerX(),
+                                topPillLine.bounds.centerY(),
+                                bmpW,
+                                bmpH,
+                                w,
+                                h
+                            )
+                            lastPillTapAt = now
+                            BotRepository.logInfo("Bảng BigFroot đang thu gọn ở thanh trên ($tx, $ty), bấm mở bảng...")
+                            AccessibilityNodeExt.dispatchTap(s, tx, ty)
+                            delay(1500L)
+                            continue
+                        }
+                    } else {
+                        pillFirstSeenAt = 0L
+                    }
                 }
             }
 
@@ -1264,76 +1304,94 @@ object Stage2Runner {
         serviceProvider: () -> AccessibilityService?
     ) {
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
-        val sidebarMaxX = (w * 0.30).toInt()
-        val safeMaxY = (h * 0.84).toInt() // Tránh chạm nhầm thanh tài khoản 'pl*******' dưới cùng
+        val sidebarMaxX = (w * 0.34).toInt()
+        val sidebarMinX = (w * 0.08).toInt()
+        val safeMaxY = (h * 0.85).toInt() // Tránh chạm nhầm thanh tài khoản 'pl*******' dưới cùng
         var tappedOtherToExpand = false
+        val sidebarAnchorLabels = setOf(
+            "home", "macro", "auto play", "join", "priority", "main",
+            "status", "stats", "account", "lobby", "webhook", "misc", "other"
+        )
 
-        for (swipeAttempt in 1..10) {
-            coroutineContext.ensureActive()
-            val s = requireService(serviceProvider)
-            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
-            val bmpW = bmp?.width ?: 0
-            val bmpH = bmp?.height ?: 0
-            if (bmp != null && !bmp.isRecycled) bmp.recycle()
+        FloatingLogOverlayManager.moveToRightSide(true)
+        delay(400L)
+        try {
+            for (swipeAttempt in 1..10) {
+                coroutineContext.ensureActive()
+                val s = requireService(serviceProvider)
+                val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+                val bmpW = bmp?.width ?: 0
+                val bmpH = bmp?.height ?: 0
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
 
-            // Chỉ tìm chữ 'Settings' nằm ở thanh công cụ bên trái (loại bỏ ký tự icon bánh răng đọc nhầm phía trước)
-            val settingsLine = lines.firstOrNull { line ->
-                val cleaned = stripLeadingIconArtifact(line.normalized)
-                val (sx, _) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
-                (cleaned == "settings" || cleaned == "setting") && sx <= sidebarMaxX
-            }
-
-            if (settingsLine != null) {
-                val (tx, ty) = scalePoint(settingsLine.bounds.centerX(), settingsLine.bounds.centerY(), bmpW, bmpH, w, h)
-                if (ty <= safeMaxY) {
-                    BotRepository.logInfo(
-                        "Tìm thấy 'Settings' trên thanh trái tại ($tx, $ty), đang bấm..."
-                    )
-                    AccessibilityNodeExt.dispatchTap(s, tx, ty)
-                    delay(1200L)
-                    // Xác nhận bảng bên phải đã chuyển khỏi trang Home/Announcements
-                    val afterLines = ScreenOcrHelper.scanScreenLines(s)
-                    val announcementsGone = ScreenOcrHelper.findTextRectInLines(afterLines, "Announcements") == null
-                    val settingsOnRight = afterLines.any {
-                        val cleaned = stripLeadingIconArtifact(it.normalized)
-                        (cleaned == "settings" || cleaned == "setting") &&
-                            scalePoint(it.bounds.centerX(), it.bounds.centerY(), bmpW, bmpH, w, h).first > sidebarMaxX
-                    }
-                    if (announcementsGone || settingsOnRight) {
-                        BotRepository.logSuccess("Xác nhận đã mở mục Settings trên BigFroot!")
-                        return
-                    }
-                    BotRepository.logWarn("Bấm Settings nhưng giao diện chưa đổi, thử bấm lại...")
-                    continue
-                }
-            }
-
-            // Nếu đã vuốt >= 4 lần mà thấy chữ 'Other' nhưng chưa thấy 'Settings', thử bấm 'Other' để mở rộng mục con
-            if (swipeAttempt >= 4 && !tappedOtherToExpand) {
-                val otherLine = lines.firstOrNull { line ->
+                // Chỉ tìm chữ 'Settings' nằm ở thanh công cụ bên trái (loại bỏ ký tự icon bánh răng đọc nhầm phía trước)
+                val settingsLine = lines.firstOrNull { line ->
                     val cleaned = stripLeadingIconArtifact(line.normalized)
-                    val (ox, oy) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
-                    cleaned == "other" && ox <= sidebarMaxX && oy <= safeMaxY
+                    val (sx, _) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
+                    (cleaned == "settings" || cleaned == "setting") && sx in sidebarMinX..sidebarMaxX
                 }
-                if (otherLine != null) {
-                    tappedOtherToExpand = true
-                    val (ox, oy) = scalePoint(otherLine.bounds.centerX(), otherLine.bounds.centerY(), bmpW, bmpH, w, h)
-                    BotRepository.logInfo("Chạm mục 'Other' ($ox, $oy) để mở rộng danh sách con...")
-                    AccessibilityNodeExt.dispatchTap(s, ox, oy)
-                    delay(800L)
-                    continue
-                }
-            }
 
-            // Vuốt thanh bên trái đi lên (kéo danh sách xuống để lộ mục Other -> Settings ở phía dưới)
-            val swipeX = (w * 0.11).toInt()
-            val startY = (h * 0.74).toInt()
-            val endY = (h * 0.28).toInt()
-            BotRepository.logInfo("Kéo thanh công cụ bên trái xuống tìm Settings (lần $swipeAttempt/10)...")
-            AccessibilityNodeExt.dispatchSwipe(s, swipeX, startY, swipeX, endY, 450L)
-            delay(900L)
+                if (settingsLine != null) {
+                    val (tx, ty) = scalePoint(settingsLine.bounds.centerX(), settingsLine.bounds.centerY(), bmpW, bmpH, w, h)
+                    if (ty <= safeMaxY) {
+                        BotRepository.logInfo(
+                            "Tìm thấy 'Settings' trên thanh trái tại ($tx, $ty), đang bấm..."
+                        )
+                        AccessibilityNodeExt.dispatchTap(s, tx, ty)
+                        delay(1200L)
+                        // Xác nhận bảng bên phải đã chuyển khỏi trang Home/Announcements
+                        val afterLines = ScreenOcrHelper.scanScreenLines(s)
+                        val announcementsGone = ScreenOcrHelper.findTextRectInLines(afterLines, "Announcements") == null
+                        val settingsOnRight = afterLines.any {
+                            val cleaned = stripLeadingIconArtifact(it.normalized)
+                            (cleaned == "settings" || cleaned == "setting") &&
+                                scalePoint(it.bounds.centerX(), it.bounds.centerY(), bmpW, bmpH, w, h).first > sidebarMaxX
+                        }
+                        if (announcementsGone || settingsOnRight) {
+                            BotRepository.logSuccess("Xác nhận đã mở mục Settings trên BigFroot!")
+                            return
+                        }
+                        BotRepository.logWarn("Bấm Settings nhưng giao diện chưa đổi, thử bấm lại...")
+                        continue
+                    }
+                }
+
+                // Nếu đã vuốt >= 4 lần mà thấy chữ 'Other' nhưng chưa thấy 'Settings', thử bấm 'Other' để mở rộng mục con
+                if (swipeAttempt >= 4 && !tappedOtherToExpand) {
+                    val otherLine = lines.firstOrNull { line ->
+                        val cleaned = stripLeadingIconArtifact(line.normalized)
+                        val (ox, oy) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
+                        cleaned == "other" && ox in sidebarMinX..sidebarMaxX && oy <= safeMaxY
+                    }
+                    if (otherLine != null) {
+                        tappedOtherToExpand = true
+                        val (ox, oy) = scalePoint(otherLine.bounds.centerX(), otherLine.bounds.centerY(), bmpW, bmpH, w, h)
+                        BotRepository.logInfo("Chạm mục 'Other' ($ox, $oy) để mở rộng danh sách con...")
+                        AccessibilityNodeExt.dispatchTap(s, ox, oy)
+                        delay(800L)
+                        continue
+                    }
+                }
+
+                // Tự động định vị X của thanh menu trái BigFroot theo nhãn sidebar thực tế để vuốt chính xác
+                val sidebarLabelX = lines.mapNotNull { line ->
+                    val cleaned = stripLeadingIconArtifact(line.normalized)
+                    if (cleaned in sidebarAnchorLabels) {
+                        val (lx, _) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
+                        if (lx in sidebarMinX..sidebarMaxX) lx else null
+                    } else null
+                }.firstOrNull()
+                val swipeX = sidebarLabelX ?: (w * 0.22).toInt()
+                val startY = (h * 0.72).toInt()
+                val endY = (h * 0.26).toInt()
+                BotRepository.logInfo("Kéo thanh công cụ bên trái tại x=$swipeX xuống tìm Settings (lần $swipeAttempt/10)...")
+                AccessibilityNodeExt.dispatchSwipe(s, swipeX, startY, swipeX, endY, 450L)
+                delay(900L)
+            }
+            throw IllegalStateException("Không tìm thấy hoặc không mở được mục Settings sau 10 lần kéo thanh công cụ bên trái.")
+        } finally {
+            FloatingLogOverlayManager.moveToRightSide(false)
         }
-        throw IllegalStateException("Không tìm thấy hoặc không mở được mục Settings sau 10 lần kéo thanh công cụ bên trái.")
     }
 
     /**

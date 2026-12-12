@@ -20,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.autoflowbot.data.BotRepository
+import com.autoflowbot.engine.AccessibilityNodeExt
 import com.autoflowbot.engine.BotEngine
 import com.autoflowbot.model.BotLogEntry
 import com.autoflowbot.model.BotRuntimeState
@@ -303,6 +304,7 @@ class FloatingLogOverlayManager(private val context: Context) {
         pauseButton = btnPause
         stopButton = btnStop
         isAdded = true
+        activeInstance = this
         activeOverlayView = root
         applyCollapsedUi()
         root.post { updateOverlayBounds(root, params) }
@@ -390,8 +392,26 @@ class FloatingLogOverlayManager(private val context: Context) {
         pauseButton = null
         stopButton = null
         isAdded = false
+        if (activeInstance === this) activeInstance = null
         activeOverlayView = null
         activeOverlayBounds = null
+    }
+
+    private fun setHorizontalSide(moveRight: Boolean) {
+        val view = rootView ?: return
+        val params = layoutParams ?: return
+        view.post {
+            if (!isAdded || !view.isAttachedToWindow) return@post
+            val screenW = AccessibilityNodeExt.realScreenSize(context).first
+            val viewW = if (view.width > 0) view.width else dp(280)
+            params.x = if (moveRight) {
+                (screenW - viewW - dp(8)).coerceAtLeast(dp(8))
+            } else {
+                dp(8)
+            }
+            runCatching { windowManager.updateViewLayout(view, params) }
+            updateOverlayBounds(view, params)
+        }
     }
 
     private fun updateOverlayBounds(view: View, params: WindowManager.LayoutParams) {
@@ -406,11 +426,18 @@ class FloatingLogOverlayManager(private val context: Context) {
 
     companion object {
         @Volatile
+        private var activeInstance: FloatingLogOverlayManager? = null
+
+        @Volatile
         private var activeOverlayView: View? = null
 
         @Volatile
         var activeOverlayBounds: Rect? = null
             private set
+
+        fun moveToRightSide(moveRight: Boolean) {
+            activeInstance?.setHorizontalSide(moveRight)
+        }
 
         fun currentOverlayRectOnScreen(): Rect? {
             val view = activeOverlayView
