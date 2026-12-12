@@ -243,9 +243,50 @@ object AccessibilityNodeExt {
             if (matched.isNotEmpty()) {
                 return matched.first()
             }
+            val wantsPassword = hintOptions.any {
+                it.contains("password", ignoreCase = true) || it.contains("mật khẩu", ignoreCase = true)
+            }
+            if (wantsPassword) {
+                pool.firstOrNull { it.isPassword }?.let { return it }
+            }
         }
 
         return pool.getOrNull(index) ?: pool.firstOrNull()
+    }
+
+    fun findPasswordNodeBelow(
+        roots: List<AccessibilityNodeInfo>,
+        userNode: AccessibilityNodeInfo?
+    ): AccessibilityNodeInfo? {
+        val userRect = Rect()
+        val hasUserRect = if (userNode != null) {
+            userNode.getBoundsInScreen(userRect)
+            !userRect.isEmpty
+        } else {
+            false
+        }
+        val candidates = mutableListOf<Pair<AccessibilityNodeInfo, Rect>>()
+        for (root in roots) {
+            traverse(root) { node ->
+                if (!node.isVisibleToUser) return@traverse
+                val viewId = node.viewIdResourceName?.lowercase().orEmpty()
+                if (viewId.endsWith("url_bar") ||
+                    viewId.endsWith("search_box_text") ||
+                    viewId.endsWith("location_bar") ||
+                    viewId.contains("omnibox")
+                ) return@traverse
+                val isEditTextClass = node.className?.toString()?.contains("EditText", ignoreCase = true) == true
+                if (!node.isEditable && !isEditTextClass) return@traverse
+                val r = Rect()
+                node.getBoundsInScreen(r)
+                if (r.isEmpty) return@traverse
+                if (hasUserRect && r.centerY() <= userRect.bottom) return@traverse
+                candidates.add(node to r)
+            }
+        }
+        if (candidates.isEmpty()) return null
+        return candidates.firstOrNull { it.first.isPassword }?.first
+            ?: candidates.minByOrNull { it.second.top }?.first
     }
 
     fun findQuickSignInCode(roots: List<AccessibilityNodeInfo>): String? {

@@ -1274,8 +1274,16 @@ object BotEngine {
                 resetAndReopenRobloxWeb()
                 continue
             }
-            val editableCount = AccessibilityNodeExt.countEditableNodes(rootsAfterUser)
-            val passNode = if (editableCount >= 2) {
+            val userNodeAfter = AccessibilityNodeExt.findEditableNode(
+                roots = rootsAfterUser,
+                targetId = null,
+                hint = "Tên người dùng|Username|Email",
+                index = 0
+            )
+            val passNode = AccessibilityNodeExt.findPasswordNodeBelow(
+                roots = rootsAfterUser,
+                userNode = userNodeAfter ?: userNode
+            ) ?: if (AccessibilityNodeExt.countEditableNodes(rootsAfterUser) >= 2) {
                 AccessibilityNodeExt.findEditableNode(
                     roots = rootsAfterUser,
                     targetId = null,
