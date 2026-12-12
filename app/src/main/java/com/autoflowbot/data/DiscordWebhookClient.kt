@@ -40,7 +40,7 @@ object DiscordWebhookClient {
         val accountPart = accountName.trim().takeIf { it.isNotEmpty() }?.let { "\n👤 Tài khoản: `$it`" }.orEmpty()
         val detailPart = extraDetail.trim().takeIf { it.isNotEmpty() }?.let { "\n📝 Chi tiết: $it" }.orEmpty()
         val content = "✅ **AutoFlowBot đã hoàn tất quy trình thành công!**$accountPart\n" +
-            "📦 Config: `event` (đã Import, Set autoload, Load & hiện `Level info`)$detailPart\n" +
+            "📦 Config: `event` (đã Import, Set autoload, Load & vào trận)$detailPart\n" +
             "🕒 Thời gian: `$timestamp`"
 
         val payload = buildJsonObject {

@@ -25,14 +25,14 @@ import kotlin.coroutines.coroutineContext
  * 3. Đợi thông báo xác nhận ('saved as event, press Load to apply')
  * 4. Kiểm tra dưới 'config name' đã hiện chữ 'event' (tự chọn nếu cần)
  * 5. Bấm 'Set autoload' và bấm nút 'Load'
- * 6. Đợi game load đến khi xuất hiện bảng 'Level info'
+ * 6. Đợi game load đến khi xuất hiện 'Wave <số>' hoặc thanh UI trận (P / i / FX) ở góc trên phải
  * 7. Gửi thông báo hoàn tất qua Discord Webhook
  */
 object Stage3Runner {
 
     private const val ROBLOX_PACKAGE = "com.roblox.client"
     private const val CONFIG_ASSET_NAME = "bigfroot_event_config.json"
-    private const val LEVEL_INFO_TIMEOUT_MS = 5L * 60L * 1000L
+    private const val MATCH_LOAD_TIMEOUT_MS = 5L * 60L * 1000L
 
     suspend fun run(
         context: Context,
@@ -81,15 +81,15 @@ object Stage3Runner {
             stageStep(5, "Bấm Set autoload và bấm Load config 'event'", waitIfPaused)
             clickSetAutoloadAndLoad(context, serviceProvider)
         } finally {
-            // Trả PiP về bên trái TRƯỚC khi quét 'Level info:' ở cạnh phải màn hình
+            // Trả PiP về bên trái TRƯỚC khi quét 'Wave' / thanh 'P / i / FX'
             FloatingLogOverlayManager.moveToRightSide(false)
         }
 
         delay(450L)
 
-        // 6. Đợi game load đến khi xuất hiện bảng Level info
-        stageStep(6, "Đợi game load tới bảng Level info", waitIfPaused)
-        waitForLevelInfo(context, serviceProvider)
+        // 6. Đợi game load đến khi thấy 'Wave <số>' hoặc UI góc trên phải (P / i / FX)
+        stageStep(6, "Đợi vào trận (hiện Wave hoặc thanh P/i/FX)", waitIfPaused)
+        waitForMatchLoaded(context, serviceProvider)
 
         // 7. Gửi thông báo thành công qua Discord Webhook
         stageStep(7, "Gửi thông báo thành công qua Discord Webhook", waitIfPaused)
@@ -723,48 +723,81 @@ object Stage3Runner {
         return true
     }
 
-    private suspend fun waitForLevelInfo(
+    private suspend fun waitForMatchLoaded(
         context: Context,
         serviceProvider: () -> AccessibilityService?
     ) {
-        val deadline = System.currentTimeMillis() + LEVEL_INFO_TIMEOUT_MS
+        val deadline = System.currentTimeMillis() + MATCH_LOAD_TIMEOUT_MS
         var pollCount = 0
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             pollCount++
             val s = requireService(serviceProvider)
-            val lines = ScreenOcrHelper.scanScreenLines(s)
+            val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            val bmpW = bmp?.width ?: 0
+            val bmpH = bmp?.height ?: 0
+            if (bmp != null && !bmp.isRecycled) bmp.recycle()
 
-            if (hasLevelInfoSignals(lines)) {
-                BotRepository.logInfo("Phát hiện bảng 'Level info', đang xác nhận load xong...")
+            val detected = detectMatchLoadedReason(lines, bmpW, bmpH, w, h)
+            if (detected != null) {
+                BotRepository.logInfo("Phát hiện $detected, đang xác nhận vào trận...")
                 delay(1500L)
-                val confirmLines = ScreenOcrHelper.scanScreenLines(s)
-                if (hasLevelInfoSignals(confirmLines)) {
-                    BotRepository.logSuccess("Xác nhận đã vào trận và hiển thị đầy đủ bảng 'Level info'!")
+                val (cBmp, confirmLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+                val cW = cBmp?.width ?: 0
+                val cH = cBmp?.height ?: 0
+                if (cBmp != null && !cBmp.isRecycled) cBmp.recycle()
+                val confirmed = detectMatchLoadedReason(confirmLines, cW, cH, w, h)
+                if (confirmed != null) {
+                    BotRepository.logSuccess("Xác nhận đã vào trận thành công ($confirmed)!")
                     return
                 }
             }
 
             if (pollCount % 5 == 0) {
-                BotRepository.logInfo("Đang đợi game load tới khi hiện bảng 'Level info'...")
+                BotRepository.logInfo("Đang đợi game load tới khi hiện Wave hoặc thanh P/i/FX...")
             }
             delay(2000L)
         }
-        throw IllegalStateException("Quá 5 phút sau khi Load nhưng chưa thấy bảng 'Level info'.")
+        throw IllegalStateException("Quá 5 phút sau khi Load nhưng chưa thấy Wave hoặc thanh P/i/FX.")
     }
 
-    private fun hasLevelInfoSignals(lines: List<OcrLineBox>): Boolean {
-        val hasTitle = lines.any {
-            it.normalized.contains("level info") || it.normalized.contains("vel info")
+    private fun detectMatchLoadedReason(
+        lines: List<OcrLineBox>,
+        bmpW: Int,
+        bmpH: Int,
+        screenW: Int,
+        screenH: Int
+    ): String? {
+        val inLobbyUpd = lines.any { line ->
+            val (sx, sy) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, screenW, screenH)
+            sx >= (screenW * 0.70).toInt() &&
+                sy <= (screenH * 0.22).toInt() &&
+                line.normalized.contains("upd ")
         }
-        val hasEnemies = lines.any {
-            it.normalized.contains("enemies remaining") || it.normalized.contains("es remaining")
+        if (inLobbyUpd) return null
+
+        val waveRegex = Regex("\\bwave\\s*\\d+")
+        val waveLine = lines.firstOrNull { line ->
+            val (_, sy) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, screenW, screenH)
+            sy <= (screenH * 0.45).toInt() && waveRegex.containsMatchIn(line.normalized)
         }
-        val hasModifiers = lines.any {
-            it.normalized.contains("level modifiers") || it.normalized.contains("el modifiers")
+        if (waveLine != null) {
+            return "Wave (${waveLine.text})"
         }
-        val score = listOf(hasTitle, hasEnemies, hasModifiers).count { it }
-        return score >= 2 || (hasTitle && lines.any { it.normalized.contains("weather:") })
+
+        val fxRegex = Regex("(^|\\W)fx($|\\W)")
+        val fxLine = lines.firstOrNull { line ->
+            val (sx, sy) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, screenW, screenH)
+            sx >= (screenW * 0.74).toInt() &&
+                sy <= (screenH * 0.22).toInt() &&
+                fxRegex.containsMatchIn(line.normalized)
+        }
+        if (fxLine != null) {
+            return "UI trận (P/i/FX)"
+        }
+
+        return null
     }
 
     private suspend fun sendDiscordNotification(
