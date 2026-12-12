@@ -4,12 +4,12 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import com.autoflowbot.config.DefaultConfig
 import com.autoflowbot.data.BotRepository
 import com.autoflowbot.data.DiscordWebhookClient
 import com.autoflowbot.installer.ApkInstallerHelper
+import com.autoflowbot.model.BotStatus
 import com.autoflowbot.service.FloatingLogOverlayManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -120,14 +120,14 @@ object Stage3Runner {
         serviceProvider: () -> AccessibilityService?
     ) {
         val initialService = requireService(serviceProvider)
-        val activePkg = AccessibilityNodeExt.currentForegroundPackage(initialService)
+        val activePkg = AccessibilityNodeExt.getActivePackageName(initialService)
         if (activePkg != ROBLOX_PACKAGE) {
             BotRepository.logInfo("Chuyển về Roblox để mở bảng BigFroot Settings...")
             ApkInstallerHelper.launchTargetApp(context, ROBLOX_PACKAGE)
             val deadline = System.currentTimeMillis() + 10_000L
             while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
                 val (w, h) = AccessibilityNodeExt.realScreenSize(context)
-                if (w > h && AccessibilityNodeExt.currentForegroundPackage(requireService(serviceProvider)) == ROBLOX_PACKAGE) {
+                if (w > h && AccessibilityNodeExt.getActivePackageName(requireService(serviceProvider)) == ROBLOX_PACKAGE) {
                     break
                 }
                 delay(700L)
