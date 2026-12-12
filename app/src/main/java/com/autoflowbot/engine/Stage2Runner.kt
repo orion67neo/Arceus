@@ -967,99 +967,106 @@ object Stage2Runner {
         val deadline = System.currentTimeMillis() + 30_000L
         var attempt = 0
 
-        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
-            attempt++
-            val s = requireService(serviceProvider)
-            val (bmp, currentLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
-            val bmpW = bmp?.width ?: 0
-            val bmpH = bmp?.height ?: 0
-            val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+        // Dời PiP lên góc trên phải để bấm ô nhập code NEO ở vùng giữa-trái không bao giờ chạm nhầm nút 'Dừng' trên PiP
+        FloatingLogOverlayManager.moveToRightSide(true)
+        delay(350L)
+        try {
+            while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+                attempt++
+                val s = requireService(serviceProvider)
+                val (bmp, currentLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+                val bmpW = bmp?.width ?: 0
+                val bmpH = bmp?.height ?: 0
+                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
 
-            val greenRect = try {
-                bmp?.let { ScreenVisionHelper.findGreenPlayTriangle(it) }
-            } finally {
-                if (bmp != null && !bmp.isRecycled) bmp.recycle()
-            }
-
-            val scaledGreen = greenRect?.let { scalePoint(it.centerX(), it.centerY(), bmpW, bmpH, w, h) }
-            val editorMaxX = (scaledGreen?.first ?: (w * 0.62f).toInt()) + 20
-            val editorMaxY = scaledGreen?.second ?: (h * 0.70).toInt()
-
-            // Chỉ xác nhận mã đã điền khi nằm ĐÚNG TRONG khung code bên trái NEO (loại trừ cột Search scripts bên phải)
-            val scriptFoundInEditor = currentLines.any { line ->
-                val (lx, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
-                lx <= editorMaxX &&
-                    ly in (h * 0.12).toInt()..editorMaxY &&
-                    ScreenOcrHelper.findTextRectInLines(listOf(line), scriptVerifyPattern) != null
-            }
-            if (scriptFoundInEditor) {
-                BotRepository.logSuccess("Xác nhận mã đã hiển thị bên trong khung soạn thảo NEO.")
-                return
-            }
-
-            // Tính vị trí trung tâm khung nhập code (nằm phía trên và bên trái nút tam giác xanh lá, hỗ trợ cả NEO nổi giữa màn hình lẫn toàn màn hình)
-            val editorX = if (scaledGreen != null) {
-                (scaledGreen.first - (w * 0.14f).toInt()).coerceIn((w * 0.28f).toInt(), (w * 0.72f).toInt())
-            } else {
-                (w * 0.42f).toInt()
-            }
-            val editorY = if (scaledGreen != null) {
-                (scaledGreen.second - (h * 0.21f).toInt()).coerceIn((h * 0.28f).toInt(), (h * 0.54f).toInt())
-            } else {
-                (h * 0.46f).toInt()
-            }
-
-            // BẮT BUỘC click vào bên trong ô nhập code trước tiên
-            BotRepository.logInfo("Click vào khung nhập code NEO ($editorX, $editorY) lần $attempt...")
-            AccessibilityNodeExt.dispatchTap(s, editorX, editorY)
-            delay(650L)
-
-            val roots = AccessibilityNodeExt.collectSearchRoots(s)
-            val editNode = AccessibilityNodeExt.findEditableNode(roots, targetId = null, hint = null, index = 0)
-                ?.takeIf { node ->
-                    val hint = node.hintText?.toString().orEmpty()
-                    val r = android.graphics.Rect().also { node.getBoundsInScreen(it) }
-                    !hint.contains("search", ignoreCase = true) && !r.isEmpty && r.centerX() <= editorMaxX
+                val greenRect = try {
+                    bmp?.let { ScreenVisionHelper.findGreenPlayTriangle(it) }
+                } finally {
+                    if (bmp != null && !bmp.isRecycled) bmp.recycle()
                 }
-            if (editNode != null) {
-                BotRepository.logInfo("Đã mở ô nhập hệ thống, đang điền trực tiếp đoạn mã...")
-                AccessibilityNodeExt.performInputText(editNode, BF_LOADER_SCRIPT)
-                delay(450L)
-                // Chạm vào tiêu đề trung tính 'Files' để đóng bàn phím mềm mà không bấm ra UI game
-                val filesRect = ScreenOcrHelper.findTextRectInLines(currentLines, "Files")
-                if (filesRect != null) {
-                    val (fx, fy) = scalePoint(filesRect.centerX(), filesRect.centerY(), bmpW, bmpH, w, h)
-                    AccessibilityNodeExt.dispatchTap(s, fx, fy)
+
+                val scaledGreen = greenRect?.let { scalePoint(it.centerX(), it.centerY(), bmpW, bmpH, w, h) }
+                val editorMaxX = (scaledGreen?.first ?: (w * 0.62f).toInt()) + 20
+                val editorMaxY = scaledGreen?.second ?: (h * 0.70).toInt()
+
+                // Chỉ xác nhận mã đã điền khi nằm ĐÚNG TRONG khung code bên trái NEO (loại trừ cột Search scripts bên phải)
+                val scriptFoundInEditor = currentLines.any { line ->
+                    val (lx, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
+                    lx <= editorMaxX &&
+                        ly in (h * 0.12).toInt()..editorMaxY &&
+                        ScreenOcrHelper.findTextRectInLines(listOf(line), scriptVerifyPattern) != null
+                }
+                if (scriptFoundInEditor) {
+                    BotRepository.logSuccess("Xác nhận mã đã hiển thị bên trong khung soạn thảo NEO.")
+                    return
+                }
+
+                // Tính vị trí trung tâm khung nhập code (nằm phía trên và bên trái nút tam giác xanh lá, hỗ trợ cả NEO nổi giữa màn hình lẫn toàn màn hình)
+                val editorX = if (scaledGreen != null) {
+                    (scaledGreen.first - (w * 0.14f).toInt()).coerceIn((w * 0.28f).toInt(), (w * 0.72f).toInt())
                 } else {
-                    AccessibilityNodeExt.dispatchTap(s, (w * 0.94f).toInt(), (h * 0.20f).toInt())
+                    (w * 0.42f).toInt()
                 }
-                delay(750L)
-            } else if (scaledGreen != null) {
-                // Chỉ bấm nút Paste khi tìm thấy chắc chắn nút tam giác xanh lá trong cửa sổ NEO (không bao giờ bấm xuống vùng UI game)
-                val pasteX = (scaledGreen.first - (w * 0.080f).toInt()).coerceAtLeast((w * 0.34f).toInt())
-                val pasteY = scaledGreen.second
-                BotRepository.logInfo("Bấm nút dán Clipboard trong khung NEO ($pasteX, $pasteY)...")
-                AccessibilityNodeExt.dispatchTap(s, pasteX, pasteY)
-                delay(1000L)
-            } else {
-                BotRepository.logWarn("Chưa thấy khung EditText hoặc nút xanh trong NEO, thử chạm lại khung code...")
-                delay(800L)
-            }
+                val editorY = if (scaledGreen != null) {
+                    (scaledGreen.second - (h * 0.21f).toInt()).coerceIn((h * 0.28f).toInt(), (h * 0.54f).toInt())
+                } else {
+                    (h * 0.46f).toInt()
+                }
 
-            val (vBmp, verifyLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
-            val vW = vBmp?.width ?: 0
-            val vH = vBmp?.height ?: 0
-            if (vBmp != null && !vBmp.isRecycled) vBmp.recycle()
-            val verified = verifyLines.any { line ->
-                val (lx, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), vW, vH, w, h)
-                lx <= editorMaxX &&
-                    ly in (h * 0.12).toInt()..editorMaxY &&
-                    ScreenOcrHelper.findTextRectInLines(listOf(line), scriptVerifyPattern) != null
+                // BẮT BUỘC click vào bên trong ô nhập code trước tiên
+                BotRepository.logInfo("Click vào khung nhập code NEO ($editorX, $editorY) lần $attempt...")
+                AccessibilityNodeExt.dispatchTap(s, editorX, editorY)
+                delay(650L)
+
+                val roots = AccessibilityNodeExt.collectSearchRoots(s)
+                val editNode = AccessibilityNodeExt.findEditableNode(roots, targetId = null, hint = null, index = 0)
+                    ?.takeIf { node ->
+                        val hint = node.hintText?.toString().orEmpty()
+                        val r = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+                        !hint.contains("search", ignoreCase = true) && !r.isEmpty && r.centerX() <= editorMaxX
+                    }
+                if (editNode != null) {
+                    BotRepository.logInfo("Đã mở ô nhập hệ thống, đang điền trực tiếp đoạn mã...")
+                    AccessibilityNodeExt.performInputText(editNode, BF_LOADER_SCRIPT)
+                    delay(450L)
+                    // Chạm vào tiêu đề trung tính 'Files' để đóng bàn phím mềm mà không bấm ra UI game
+                    val filesRect = ScreenOcrHelper.findTextRectInLines(currentLines, "Files")
+                    if (filesRect != null) {
+                        val (fx, fy) = scalePoint(filesRect.centerX(), filesRect.centerY(), bmpW, bmpH, w, h)
+                        AccessibilityNodeExt.dispatchTap(s, fx, fy)
+                    } else {
+                        AccessibilityNodeExt.dispatchTap(s, (w * 0.94f).toInt(), (h * 0.20f).toInt())
+                    }
+                    delay(750L)
+                } else if (scaledGreen != null) {
+                    // Chỉ bấm nút Paste khi tìm thấy chắc chắn nút tam giác xanh lá trong cửa sổ NEO (không bao giờ bấm xuống vùng UI game)
+                    val pasteX = (scaledGreen.first - (w * 0.080f).toInt()).coerceAtLeast((w * 0.34f).toInt())
+                    val pasteY = scaledGreen.second
+                    BotRepository.logInfo("Bấm nút dán Clipboard trong khung NEO ($pasteX, $pasteY)...")
+                    AccessibilityNodeExt.dispatchTap(s, pasteX, pasteY)
+                    delay(1000L)
+                } else {
+                    BotRepository.logWarn("Chưa thấy khung EditText hoặc nút xanh trong NEO, thử chạm lại khung code...")
+                    delay(800L)
+                }
+
+                val (vBmp, verifyLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+                val vW = vBmp?.width ?: 0
+                val vH = vBmp?.height ?: 0
+                if (vBmp != null && !vBmp.isRecycled) vBmp.recycle()
+                val verified = verifyLines.any { line ->
+                    val (lx, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), vW, vH, w, h)
+                    lx <= editorMaxX &&
+                        ly in (h * 0.12).toInt()..editorMaxY &&
+                        ScreenOcrHelper.findTextRectInLines(listOf(line), scriptVerifyPattern) != null
+                }
+                if (verified) {
+                    BotRepository.logSuccess("Xác nhận mã đã hiển thị bên trong khung soạn thảo NEO!")
+                    return
+                }
             }
-            if (verified) {
-                BotRepository.logSuccess("Xác nhận mã đã hiển thị bên trong khung soạn thảo NEO!")
-                return
-            }
+        } finally {
+            FloatingLogOverlayManager.moveToRightSide(false)
         }
         throw IllegalStateException("Không điền được mã vào khung soạn thảo NEO.")
     }

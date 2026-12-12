@@ -58,13 +58,13 @@ object Stage3Runner {
             throw IllegalStateException("File cấu hình $CONFIG_ASSET_NAME bị rỗng.")
         }
 
-        ensureSettingsConfigsVisible(context, serviceProvider)
-
-        // Dời PiP sang bên phải (trên cột Theme) để không che mất cột Configs (giữa-trái) ở Bước 1–5
+        // Dời PiP lên góc trên phải trước khi tìm/mở Settings -> Configs để không che thanh trái hoặc toast góc dưới phải ở Bước 1–5
         FloatingLogOverlayManager.moveToRightSide(true)
         delay(450L)
 
         try {
+            ensureSettingsConfigsVisible(context, serviceProvider)
+
             // 1. Dán config vào ô 'paste a config code...'
             stageStep(1, "Tìm ô paste config và dán cấu hình 'event'", waitIfPaused)
             pasteConfigCode(context, serviceProvider, configJson)
@@ -386,7 +386,8 @@ object Stage3Runner {
         val colMaxX = (w * 0.62).toInt()
         val configsSwipeX = (w * 0.44).toInt()
 
-        for (attempt in 1..4) {
+        var tapCount = 0
+        for (attempt in 1..6) {
             coroutineContext.ensureActive()
             val s = requireService(serviceProvider)
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
@@ -407,19 +408,21 @@ object Stage3Runner {
             if (importLine == null) {
                 if (reopenBigFrootIfMinimized(context, s, lines, bmpW, bmpH)) continue
                 BotRepository.logInfo("Cuộn cột Configs lên để tìm nút 'Import code' (lần $attempt)...")
-                AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.72).toInt(), configsSwipeX, (h * 0.36).toInt(), 400L)
-                delay(850L)
+                AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.72).toInt(), configsSwipeX, (h * 0.42).toInt(), 650L)
+                delay(1200L)
                 continue
             }
 
             val (tx, ty) = scalePoint(importLine.bounds.centerX(), importLine.bounds.centerY(), bmpW, bmpH, w, h)
-            if (ty > (h * 0.92).toInt()) {
-                AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.72).toInt(), configsSwipeX, (h * 0.45).toInt(), 380L)
-                delay(800L)
+            if (ty > (h * 0.96).toInt()) {
+                BotRepository.logInfo("Nút 'Import code' sát mép dưới ($ty), cuộn chậm lên để lộ rõ...")
+                AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.72).toInt(), configsSwipeX, (h * 0.52).toInt(), 650L)
+                delay(1200L)
                 continue
             }
 
-            BotRepository.logInfo("Bấm nút 'Import code' tại ($tx, $ty) (lần $attempt)...")
+            tapCount++
+            BotRepository.logInfo("Bấm nút 'Import code' tại ($tx, $ty) (lần bấm $tapCount)...")
             AccessibilityNodeExt.dispatchTap(s, tx, ty)
 
             // Quét nhanh liên tục trong ~6 giây vì toast BigFroot ở góc dưới phải tự biến mất sau vài giây
@@ -451,9 +454,9 @@ object Stage3Runner {
             if (lastToastSnippet.isNotBlank()) {
                 BotRepository.logWarn("Toast BigFroot: $lastToastSnippet")
             }
-            BotRepository.logWarn("Chưa thấy toast 'saved as event' sau khi bấm Import code (lần $attempt), tiếp tục kiểm tra dưới config name...")
+            BotRepository.logWarn("Chưa thấy toast 'saved as event' sau khi bấm Import code (lần bấm $tapCount), tiếp tục kiểm tra dưới config name...")
             // Dù toast tắt quá nhanh giữa 2 lần chụp, vẫn có thể đã import xong -> bước 4 sẽ xác nhận/chọn lại
-            if (attempt >= 2) return
+            if (tapCount >= 2) return
         }
         throw IllegalStateException("Không bấm được nút 'Import code'.")
     }
