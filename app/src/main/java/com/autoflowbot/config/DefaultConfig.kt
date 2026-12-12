@@ -5,7 +5,7 @@ package com.autoflowbot.config
  * Chỉnh sửa các hằng số tại đây trước khi build APK để cài sang máy mới chạy ngay.
  */
 object DefaultConfig {
-    const val DEFAULT_CONFIG_VERSION: Int = 66
+    const val DEFAULT_CONFIG_VERSION: Int = 67
 
     const val DEFAULT_DISCORD_WEBHOOK_URL: String =
         "https://discord.com/api/webhooks/1045997054486401024/2Nn8cYrcVFDCf1JOngZ6oEwN00ONFyiuS1XMPfjm0NzmUzodqwg8N-S-YdF8d3SI4K-7"
@@ -46,7 +46,7 @@ object DefaultConfig {
           { "action": "open_url", "value": "https://www.roblox.com/vi", "target_id": "com.android.chrome" },
           { "action": "click_text", "value": "Tiếp tục trong trình duyệt|Continue in browser", "expect_text": "Đăng nhập vào Roblox|Login to Roblox|Mật khẩu|Password|Finish Account Set Up|Friends (|Bạn bè (", "timeout_ms": 30000 },
           { "action": "ensure_web_login", "index": 10 },
-          { "action": "click_text", "value": "Settings|Cài đặt", "target_id": "nav-settings", "expect_text": "Quick Sign In|Quick Sign-in|Đăng nhập nhanh|Logout", "timeout_ms": 30000 },
+          { "action": "click_text", "value": "Settings|Cài đặt", "target_id": "nav-settings", "expect_text": "Quick Sign In|Quick Sign-in|Đăng nhập nhanh|Logout", "timeout_ms": 30000, "x_pct": 0.928, "y_pct": 0.137 },
           { "action": "click_text", "value": "Quick Sign In|Quick Sign-in|Đăng nhập nhanh", "expect_text": "Enter code|Sign in on another device|Nhập mã", "timeout_ms": 20000 },
           { "action": "wait", "ms": 1000 },
           { "action": "home" },

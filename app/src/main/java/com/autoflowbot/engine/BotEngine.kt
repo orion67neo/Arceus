@@ -874,15 +874,23 @@ object BotEngine {
                     }
 
                     val roots = AccessibilityNodeExt.collectSearchRoots(service)
-                    val node = AccessibilityNodeExt.findNodeByTextOptions(
+                    val node = step.targetId?.let { id ->
+                        AccessibilityNodeExt.findNodeByViewId(roots = roots, viewId = id)
+                    } ?: AccessibilityNodeExt.findNodeByTextOptions(
                         roots = roots,
                         pattern = step.value,
                         index = step.index
-                    ) ?: step.targetId?.let { id ->
-                        AccessibilityNodeExt.findNodeByViewId(roots = roots, viewId = id)
-                    }
-                    if (node != null && AccessibilityNodeExt.performNodeClick(service, node)) {
-                        clicked = true
+                    )
+                    if (node != null) {
+                        val nodeRect = android.graphics.Rect()
+                        node.getBoundsInScreen(nodeRect)
+                        val useTapDirectly = (pollCount >= 2 && expect != null) ||
+                            (node.packageName?.toString() == "com.android.chrome" && !nodeRect.isEmpty)
+                        clicked = if (useTapDirectly && !nodeRect.isEmpty && nodeRect.centerX() >= 0 && nodeRect.centerY() >= 0) {
+                            AccessibilityNodeExt.dispatchTap(service, nodeRect.centerX(), nodeRect.centerY())
+                        } else {
+                            AccessibilityNodeExt.performNodeClick(service, node)
+                        }
                     }
 
                     // Nếu Accessibility không thấy (ví dụ màn hình SurfaceView của Roblox), quét toàn màn hình bằng OCR
