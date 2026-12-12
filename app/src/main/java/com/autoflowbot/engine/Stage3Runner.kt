@@ -313,16 +313,24 @@ object Stage3Runner {
                 BotRepository.logWarn("Không thấy EditText hệ thống khi chạm ô paste config, thử lại...")
             }
 
-            // Chạm tiêu đề trung tính 'share' hoặc vùng trống trên cột Configs để đóng bàn phím & xác nhận giá trị TextBox
+            // Chạm tiêu đề trung tính 'share' hoặc 'Settings' (bên trái thanh BigFroot ở đỉnh) để đóng bàn phím & giữ nguyên bảng BigFroot đang mở
             val shareHeader = lines.firstOrNull { line ->
                 val (lx, _) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
                 stripLeadingIconArtifact(line.normalized) == "share" && lx in colMinX..colMaxX
             }
-            if (shareHeader != null) {
-                val (hx, hy) = scalePoint(shareHeader.bounds.centerX(), shareHeader.bounds.centerY(), bmpW, bmpH, w, h)
+            val settingsHeader = lines.firstOrNull { line ->
+                val (lx, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
+                stripLeadingIconArtifact(line.normalized) == "settings" &&
+                    lx in (w * 0.28).toInt()..(w * 0.40).toInt() &&
+                    ly in (h * 0.06).toInt()..(h * 0.17).toInt()
+            }
+            val defocusTarget = shareHeader ?: settingsHeader
+            if (defocusTarget != null) {
+                val (hx, hy) = scalePoint(defocusTarget.bounds.centerX(), defocusTarget.bounds.centerY(), bmpW, bmpH, w, h)
                 AccessibilityNodeExt.dispatchTap(s, hx, hy)
             } else {
-                AccessibilityNodeExt.dispatchTap(s, (w * 0.44).toInt(), (h * 0.08).toInt())
+                // Điểm an toàn ngay vùng tiêu đề 'Settings' bên trái (tránh tuyệt đối nút pill 'BigFroot' ở đỉnh giữa x=42..58%)
+                AccessibilityNodeExt.dispatchTap(s, (w * 0.34).toInt(), (h * 0.125).toInt())
             }
             delay(800L)
 
@@ -397,6 +405,7 @@ object Stage3Runner {
                 screenH = h
             )
             if (importLine == null) {
+                if (reopenBigFrootIfMinimized(context, s, lines, bmpW, bmpH)) continue
                 BotRepository.logInfo("Cuộn cột Configs lên để tìm nút 'Import code' (lần $attempt)...")
                 AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.72).toInt(), configsSwipeX, (h * 0.36).toInt(), 400L)
                 delay(850L)
@@ -463,6 +472,7 @@ object Stage3Runner {
                 screenH = h
             )
             if (configNameLine == null) {
+                if (reopenBigFrootIfMinimized(context, s, lines, bmpW, bmpH)) continue
                 ensureConfigTopControlsVisible(context, serviceProvider)
                 continue
             }
@@ -566,6 +576,7 @@ object Stage3Runner {
                 clickedAutoload = true
                 break
             }
+            if (reopenBigFrootIfMinimized(context, s, lines, bmpW, bmpH)) continue
             ensureConfigTopControlsVisible(context, serviceProvider)
         }
         if (!clickedAutoload) {
@@ -609,6 +620,7 @@ object Stage3Runner {
                 BotRepository.logSuccess("Đã bấm 'Set autoload' và 'Load' cho config 'event'!")
                 return
             }
+            if (reopenBigFrootIfMinimized(context, s, lines, bmpW, bmpH)) continue
             ensureConfigTopControlsVisible(context, serviceProvider)
         }
         throw IllegalStateException("Không tìm thấy nút 'Load' để nạp cấu hình 'event'.")
@@ -653,12 +665,44 @@ object Stage3Runner {
             ) != null
 
             if (hasConfigName && hasSetAutoload) return
+            if (reopenBigFrootIfMinimized(context, s, lines, bmpW, bmpH)) continue
 
             BotRepository.logInfo("Cuộn cột Configs lên đầu để thấy 'config name' & 'Load' (lần $scrollAttempt)...")
             // Vuốt từ trên xuống dưới ở cột giữa -> kéo phần đầu Configs trở lại khung nhìn
             AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.30).toInt(), configsSwipeX, (h * 0.74).toInt(), 420L)
             delay(850L)
         }
+    }
+
+    private suspend fun reopenBigFrootIfMinimized(
+        context: Context,
+        service: AccessibilityService,
+        lines: List<OcrLineBox>,
+        bmpW: Int,
+        bmpH: Int
+    ): Boolean {
+        val panelKeywords = listOf(
+            "home", "macro", "configs", "settings", "copy code",
+            "import code", "create", "autoload", "theme", "preset", "dim background"
+        )
+        val hasOpenPanel = lines.any { line ->
+            val cleaned = stripLeadingIconArtifact(line.normalized)
+            panelKeywords.any { kw -> cleaned == kw || line.normalized.contains(kw) }
+        }
+        if (hasOpenPanel) return false
+
+        val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+        val refH = if (bmpH > 0) bmpH else h
+        val topPill = lines.firstOrNull { line ->
+            line.normalized.contains("bigfroot") &&
+                line.bounds.centerY() < (refH * 0.25f).toInt()
+        } ?: return false
+
+        val (tx, ty) = scalePoint(topPill.bounds.centerX(), topPill.bounds.centerY(), bmpW, bmpH, w, h)
+        BotRepository.logInfo("Phát hiện bảng BigFroot bị thu gọn, chạm pill ($tx, $ty) để mở lại...")
+        AccessibilityNodeExt.dispatchTap(service, tx, ty)
+        delay(1200L)
+        return true
     }
 
     private suspend fun waitForLevelInfo(

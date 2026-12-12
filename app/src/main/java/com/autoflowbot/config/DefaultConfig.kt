@@ -5,7 +5,7 @@ package com.autoflowbot.config
  * Chỉnh sửa các hằng số tại đây trước khi build APK để cài sang máy mới chạy ngay.
  */
 object DefaultConfig {
-    const val DEFAULT_CONFIG_VERSION: Int = 53
+    const val DEFAULT_CONFIG_VERSION: Int = 54
 
     const val DEFAULT_DISCORD_WEBHOOK_URL: String =
         "https://discord.com/api/webhooks/1045997054486401024/2Nn8cYrcVFDCf1JOngZ6oEwN00ONFyiuS1XMPfjm0NzmUzodqwg8N-S-YdF8d3SI4K-7"
