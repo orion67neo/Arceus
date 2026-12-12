@@ -311,16 +311,23 @@ object Stage2Runner {
                     editNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
                 }
             } else {
-                // Chỉ chạm ô Search khi CHẮC CHẮN không ở trang kết quả (tránh vòng lặp: vào kết quả rồi lại bấm quay về ô Search)
-                delay(800L)
-                if (isOnSearchResultsPage(context, s)) {
-                    BotRepository.logSuccess("Đã hiện danh sách kết quả tìm kiếm Anime Adventures.")
-                    return
+                // Nếu vừa bấm gợi ý mà editNode đã ẩn đi -> Roblox đang tải trang kết quả, kiên nhẫn chờ thêm (KHÔNG bấm lại vào ô Search làm hủy tải!)
+                val waitLoadEnd = System.currentTimeMillis() + if (sugAttempt > 0) 8000L else 1500L
+                while (coroutineContext.isActive && System.currentTimeMillis() < waitLoadEnd) {
+                    delay(700L)
+                    if (isOnSearchResultsPage(context, s)) {
+                        BotRepository.logSuccess("Đã hiện danh sách kết quả tìm kiếm Anime Adventures.")
+                        return
+                    }
                 }
-                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
-                BotRepository.logInfo("Chưa thấy ô nhập Search, chạm vào ô Search trên cùng...")
-                AccessibilityNodeExt.dispatchTap(s, (w * 0.40).toInt(), (h * 0.06).toInt())
-                delay(700L)
+                // Chỉ chạm lại ô Search nếu vẫn đang ở màn hình nhập (có nút Cancel) và không bị đè bởi PiP
+                val checkLines = ScreenOcrHelper.scanScreenLines(s)
+                if (ScreenOcrHelper.findTextRectInLines(checkLines, "Cancel|Hủy") != null) {
+                    val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+                    BotRepository.logInfo("Chạm vào ô Search trên cùng để mở bàn phím...")
+                    AccessibilityNodeExt.dispatchTap(s, (w * 0.55).toInt(), (h * 0.068).toInt())
+                    delay(700L)
+                }
                 continue
             }
 
