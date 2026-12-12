@@ -868,6 +868,11 @@ object BotEngine {
                     pollCount++
                     var clicked = false
 
+                    if (dismissChromeFirstRunIfPresent(service)) {
+                        delay(1200L)
+                        continue
+                    }
+
                     val roots = AccessibilityNodeExt.collectSearchRoots(service)
                     val node = AccessibilityNodeExt.findNodeByTextOptions(
                         roots = roots,
@@ -1120,6 +1125,22 @@ object BotEngine {
         return false
     }
 
+    private suspend fun dismissChromeFirstRunIfPresent(service: AccessibilityService): Boolean {
+        val activePkg = AccessibilityNodeExt.getActivePackageName(service)
+        if (!activePkg.equals("com.android.chrome", ignoreCase = true)) return false
+        val roots = AccessibilityNodeExt.collectSearchRoots(service)
+        val freScreenPattern =
+            "Make Chrome your own|Chrome notifications|Welcome to Chrome|Turn on sync|Sign in to Chrome|Chào mừng bạn đến với Chrome"
+        if (AccessibilityNodeExt.findNodeByTextOptions(roots, freScreenPattern) == null) return false
+
+        val dismissPattern =
+            "Use without an account|Stay signed out|Continue without an account|Accept & continue|No, thanks|No thanks|Not now|Got it|Tiếp tục không cần tài khoản|Không, cảm ơn"
+        val btn = AccessibilityNodeExt.findNodeByTextOptions(roots, dismissPattern) ?: return false
+        val label = btn.text?.toString()?.trim().orEmpty().ifBlank { "Chrome FRE" }
+        BotRepository.logInfo("Tự động bỏ qua màn hình chào mừng Chrome ('$label')...")
+        return AccessibilityNodeExt.performNodeClick(service, btn)
+    }
+
     private suspend fun ensureWebLoginLoop(
         service: AccessibilityService,
         config: BotConfig,
@@ -1152,6 +1173,10 @@ object BotEngine {
         BotRepository.logInfo("Đang chờ trang web Roblox tải xong...")
         val pageLoadDeadline = System.currentTimeMillis() + 30_000L
         while (coroutineContext.isActive && System.currentTimeMillis() < pageLoadDeadline) {
+            if (dismissChromeFirstRunIfPresent(service)) {
+                delay(1200L)
+                continue
+            }
             val r = AccessibilityNodeExt.collectSearchRoots(service)
             val ready = isOnLoginForm(r) ||
                 isOnLoggedInHome(r) ||
@@ -1163,6 +1188,9 @@ object BotEngine {
 
         for (attempt in 1..maxAttempts) {
             coroutineContext.ensureActive()
+            if (dismissChromeFirstRunIfPresent(service)) {
+                delay(1200L)
+            }
             var rootsNow = AccessibilityNodeExt.collectSearchRoots(service)
 
             // Nếu đang ở màn hình hỏi "Continue in browser" / "Tiếp tục trong trình duyệt" thì bấm trước

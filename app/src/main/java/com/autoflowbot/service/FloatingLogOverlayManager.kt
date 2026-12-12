@@ -94,8 +94,12 @@ class FloatingLogOverlayManager(private val context: Context) {
     private fun ensureCreatedAndAdded() {
         if (isAdded) return
 
+        val (screenW, screenH) = AccessibilityNodeExt.realScreenSize(context)
+        val overlayWidth = minOf(dp(260), (screenW * 0.54f).toInt().coerceAtLeast(dp(180)))
+        val logHeight = minOf(dp(130), (screenH * 0.16f).toInt().coerceAtLeast(dp(80)))
+
         val params = WindowManager.LayoutParams(
-            dp(280),
+            overlayWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -103,7 +107,7 @@ class FloatingLogOverlayManager(private val context: Context) {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(8)
-            y = dp(500)
+            y = (screenH - dp(210)).coerceAtLeast(dp(8))
         }
 
         val cardBg = GradientDrawable().apply {
@@ -282,7 +286,7 @@ class FloatingLogOverlayManager(private val context: Context) {
         }
         body.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            dp(135)
+            logHeight
         ))
 
         root.addView(body, LinearLayout.LayoutParams(
@@ -397,6 +401,23 @@ class FloatingLogOverlayManager(private val context: Context) {
         activeOverlayBounds = null
     }
 
+    private fun moveAwayVertically(tapY: Int) {
+        val view = rootView ?: return
+        val params = layoutParams ?: return
+        view.post {
+            if (!isAdded || !view.isAttachedToWindow) return@post
+            val (_, screenH) = AccessibilityNodeExt.realScreenSize(context)
+            val viewH = if (view.height > 0) view.height else dp(180)
+            params.y = if (tapY > screenH / 2) {
+                dp(8)
+            } else {
+                (screenH - viewH - dp(8)).coerceAtLeast(dp(8))
+            }
+            runCatching { windowManager.updateViewLayout(view, params) }
+            updateOverlayBounds(view, params)
+        }
+    }
+
     private fun setHorizontalSide(moveRight: Boolean) {
         val view = rootView ?: return
         val params = layoutParams ?: return
@@ -438,6 +459,13 @@ class FloatingLogOverlayManager(private val context: Context) {
 
         fun moveToRightSide(moveRight: Boolean) {
             activeInstance?.setHorizontalSide(moveRight)
+        }
+
+        fun ensureClearOfPoint(x: Int, y: Int): Boolean {
+            val rect = currentOverlayRectOnScreen() ?: return false
+            if (!rect.contains(x, y)) return false
+            activeInstance?.moveAwayVertically(y)
+            return true
         }
 
         fun currentOverlayRectOnScreen(): Rect? {

@@ -335,6 +335,9 @@ object AccessibilityNodeExt {
     }
 
     suspend fun dispatchTap(service: AccessibilityService, x: Int, y: Int): Boolean {
+        if (com.autoflowbot.service.FloatingLogOverlayManager.ensureClearOfPoint(x, y)) {
+            kotlinx.coroutines.delay(140L)
+        }
         val path = Path().apply {
             moveTo(x.toFloat(), y.toFloat())
             lineTo(x.toFloat() + 0.5f, y.toFloat() + 0.5f)
