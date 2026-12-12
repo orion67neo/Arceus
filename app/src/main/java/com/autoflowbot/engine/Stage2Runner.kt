@@ -372,17 +372,19 @@ object Stage2Runner {
                 }
                 .minByOrNull { it.bounds.top }
 
-            // Tâm dòng gợi ý #1 thực tế (đo từ ảnh thật: y = 16.4%..17.2%, tâm 16.8% = 269px trên màn 1600)
-            val row1GeoY = (h * 0.168f).toInt()
-                .coerceAtLeast(fieldBottom + (fieldHeight * 1.5f).toInt())
-                .coerceAtMost((h * 0.22f).toInt())
+            // Tâm dòng gợi ý #1 thực tế (đo trực tiếp trên màn 900x1600: y = 224..232px = 14.2%, dải dòng 1 là 175..280px; dòng 2 bắt đầu từ 285px)
+            val row1GeoY = (h * 0.142f).toInt()
+                .coerceAtLeast(fieldBottom + (fieldHeight * 0.85f).toInt())
+                .coerceAtMost((h * 0.165f).toInt())
 
             val method = (sugAttempt - 1) % 4
             when {
                 exactSuggestion != null && (method == 0 || method == 1) -> {
-                    val (sx, sy) = scalePoint(exactSuggestion.bounds.centerX(), exactSuggestion.bounds.centerY(), bmpW, bmpH, w, h)
-                    BotRepository.logInfo("Bấm đúng dòng gợi ý OCR '${exactSuggestion.text}' ($sx, $sy) (lần $sugAttempt)...")
-                    AccessibilityNodeExt.dispatchTap(s, sx, sy)
+                    val (_, sy) = scalePoint(exactSuggestion.bounds.centerX(), exactSuggestion.bounds.centerY(), bmpW, bmpH, w, h)
+                    // Luôn bấm ở x=72% (nửa phải dòng gợi ý) để tránh khung PiP ở bên trái
+                    val tx = (w * 0.72).toInt()
+                    BotRepository.logInfo("Bấm đúng dòng gợi ý OCR '${exactSuggestion.text}' ($tx, $sy) (lần $sugAttempt)...")
+                    AccessibilityNodeExt.dispatchTap(s, tx, sy)
                 }
                 exactSugNode != null && method == 0 -> {
                     BotRepository.logInfo("Bấm gợi ý 'anime adventures' qua Accessibility (lần $sugAttempt)...")
@@ -396,11 +398,11 @@ object Stage2Runner {
                     AccessibilityNodeExt.dispatchTap(s, ex, ey)
                 }
                 else -> {
-                    // Fallback hình học: bấm đúng tâm dòng #1 (16.8% = 269px, thử thêm +16px và +32px; dùng x=72% tránh khung PiP bên trái)
-                    val yOffsets = listOf(0, (h * 0.010f).toInt(), (h * 0.020f).toInt())
+                    // Fallback hình học: giữ chặt trong dải dòng #1 (14.2% ± 0.8% = 214..240px trên màn 1600, tuyệt đối không xuống dòng #2 ở 285px)
+                    val yOffsets = listOf(0, -(h * 0.008f).toInt(), (h * 0.008f).toInt())
                     val ty = (exactSuggestion?.let {
                         scalePoint(it.bounds.centerX(), it.bounds.centerY(), bmpW, bmpH, w, h).second
-                    } ?: row1GeoY) + yOffsets[sugAttempt % yOffsets.size]
+                    } ?: row1GeoY) + yOffsets[(sugAttempt - 1) % yOffsets.size]
                     val tx = (w * 0.72).toInt()
                     BotRepository.logInfo("Bấm dòng gợi ý #1 'anime adventures' ($tx, $ty) [ô Search đáy=$fieldBottom] (lần $sugAttempt)...")
                     AccessibilityNodeExt.dispatchTap(s, tx, ty)
@@ -494,10 +496,24 @@ object Stage2Runner {
             }
 
             if (titleLine != null) {
-                val (cx, cy) = scalePoint(titleLine.bounds.centerX(), titleLine.bounds.centerY(), bmpW, bmpH, w, h)
-                val (_, topY) = scalePoint(titleLine.bounds.centerX(), titleLine.bounds.top, bmpW, bmpH, w, h)
+                // Nếu OCR gộp 2 cột ngang thành 1 dòng (vd: "[Pokemon...] [UPD 21.5] Anime Adve..."), tính đúng cột X của Anime Adventures
+                val targetIdx = listOf("anime adventures", "anime adve", "by gomu")
+                    .map { titleLine.normalized.indexOf(it) }
+                    .firstOrNull { it >= 0 } ?: -1
+                val rawX = if (targetIdx >= 0 && titleLine.bounds.width() > (if (bmpW > 0) bmpW else w) * 0.60f) {
+                    val ratio = targetIdx.toFloat() / titleLine.normalized.length.coerceAtLeast(1)
+                    when {
+                        ratio > 0.42f -> titleLine.bounds.left + (titleLine.bounds.width() * 0.78f).toInt()
+                        ratio < 0.25f -> titleLine.bounds.left + (titleLine.bounds.width() * 0.25f).toInt()
+                        else -> titleLine.bounds.centerX()
+                    }
+                } else {
+                    titleLine.bounds.centerX()
+                }
+                val (cx, cy) = scalePoint(rawX, titleLine.bounds.centerY(), bmpW, bmpH, w, h)
+                val (_, topY) = scalePoint(rawX, titleLine.bounds.top, bmpW, bmpH, w, h)
                 if (attempt % 2 == 1) {
-                    // Lần lẻ: bấm vào bức ảnh ngay phía trên tên game (dùng đúng cột X của game, kể cả lưới 2 cột)
+                    // Lần lẻ: bấm vào bức ảnh ngay phía trên tên game (đúng cột X của game, kể cả lưới 2 cột)
                     val imgY = (topY - h * 0.11).toInt().coerceAtLeast((h * 0.22).toInt())
                     BotRepository.logInfo("Bấm ảnh game Anime Adventures ($cx, $imgY)...")
                     AccessibilityNodeExt.dispatchTap(s, cx, imgY)
