@@ -1180,7 +1180,7 @@ object BotEngine {
             if (isOnAccountRecovery(roots) || isOnLoginForm(roots)) return false
             if (AccessibilityNodeExt.findNodeByTextOptions(roots, continueBrowserPattern) != null) return false
             if (AccessibilityNodeExt.findNodeByTextOptions(roots, notLoggedInMarkerPattern, exactOnly = true) != null) return false
-            return AccessibilityNodeExt.findNodeByViewId(roots, "nav-settings") != null ||
+            return AccessibilityNodeExt.findNodeByViewId(roots, "navbar-settings|nav-settings") != null ||
                 AccessibilityNodeExt.findNodeByTextOptions(roots, loggedInHomePattern) != null
         }
 

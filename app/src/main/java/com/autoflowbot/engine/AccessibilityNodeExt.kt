@@ -149,6 +149,14 @@ object AccessibilityNodeExt {
         viewId: String,
         index: Int = 0
     ): AccessibilityNodeInfo? {
+        if (viewId.contains("|")) {
+            val parts = viewId.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+            for (part in parts) {
+                val found = findNodeByViewId(roots, part, index)
+                if (found != null) return found
+            }
+            return null
+        }
         val matches = mutableListOf<AccessibilityNodeInfo>()
         for (root in roots) {
             val found = runCatching { root.findAccessibilityNodeInfosByViewId(viewId) }.getOrNull().orEmpty()
