@@ -147,7 +147,7 @@ object Stage3Runner {
 
             val hasConfigsUi = ScreenOcrHelper.findTextRectInLines(
                 lines,
-                "Configs|paste a config code|Import code|Set autoload|config name"
+                "Configs|paste a config code|Import code|Set autoload|config name|Dim background|Weather area|Reset card layout|Unload"
             ) != null
             if (hasConfigsUi) return
 
@@ -204,7 +204,7 @@ object Stage3Runner {
         val colMaxX = (w * 0.62).toInt()
         val configsSwipeX = (w * 0.44).toInt()
 
-        for (attempt in 1..5) {
+        for (attempt in 1..6) {
             coroutineContext.ensureActive()
             val s = requireService(serviceProvider)
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
@@ -222,12 +222,31 @@ object Stage3Runner {
                 screenW = w,
                 screenH = h
             )
+            val copyLine = findLineInRegion(
+                lines = lines,
+                pattern = "Copy code",
+                minX = colMinX,
+                maxX = colMaxX,
+                bmpW = bmpW,
+                bmpH = bmpH,
+                screenW = w,
+                screenH = h
+            )
+            val importLine = findLineInRegion(
+                lines = lines,
+                pattern = "Import code",
+                minX = colMinX,
+                maxX = colMaxX,
+                bmpW = bmpW,
+                bmpH = bmpH,
+                screenW = w,
+                screenH = h
+            )
 
-            if (pasteLine == null) {
-                // Kiểm tra xem nội dung config JSON đã nằm sẵn trong khung share chưa
-                val alreadyFilled = findLineInRegion(
+            if (pasteLine == null && copyLine == null && importLine == null) {
+                val belowConfigsVisible = findLineInRegion(
                     lines = lines,
-                    pattern = "BigFroot/Anime Adventures|AutoWeather|SwordBlood",
+                    pattern = "Dim background|Weather area|Weather amount|Reset card layout|Unload",
                     minX = colMinX,
                     maxX = colMaxX,
                     bmpW = bmpW,
@@ -235,21 +254,43 @@ object Stage3Runner {
                     screenW = w,
                     screenH = h
                 ) != null
-                if (alreadyFilled) {
-                    BotRepository.logSuccess("Ô nhập config đã có sẵn dữ liệu cấu hình.")
-                    return
+                if (belowConfigsVisible) {
+                    BotRepository.logInfo("Cột Configs đang cuộn quá sâu, kéo ngược lên để tìm 'Copy code / Import code' (lần $attempt)...")
+                    AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.30).toInt(), configsSwipeX, (h * 0.74).toInt(), 420L)
+                } else {
+                    BotRepository.logInfo("Cuộn cột Configs xuống để lộ ô 'paste a config code...' (lần $attempt)...")
+                    AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.70).toInt(), configsSwipeX, (h * 0.44).toInt(), 400L)
                 }
-                BotRepository.logInfo("Cuộn cột Configs xuống để lộ ô 'paste a config code...' (lần $attempt)...")
-                AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.72).toInt(), configsSwipeX, (h * 0.34).toInt(), 420L)
-                delay(900L)
+                delay(850L)
                 continue
             }
 
-            val (boxX, boxY) = scalePoint(pasteLine.bounds.centerX(), pasteLine.bounds.centerY(), bmpW, bmpH, w, h)
-            // Nếu ô nằm quá sát mép dưới (>88% chiều cao), cuộn nhẹ lên một chút để bấm chuẩn và nhìn rõ nút Import code
-            if (boxY > (h * 0.88).toInt()) {
+            val (boxX, boxY) = when {
+                pasteLine != null -> scalePoint(pasteLine.bounds.centerX(), pasteLine.bounds.centerY(), bmpW, bmpH, w, h)
+                copyLine != null && importLine != null -> {
+                    val (cx, copyBottomY) = scalePoint(copyLine.bounds.centerX(), copyLine.bounds.bottom, bmpW, bmpH, w, h)
+                    val (_, importTopY) = scalePoint(importLine.bounds.centerX(), importLine.bounds.top, bmpW, bmpH, w, h)
+                    val midY = if (importTopY > copyBottomY + 8) {
+                        (copyBottomY + importTopY) / 2
+                    } else {
+                        copyBottomY + (h * 0.056).toInt()
+                    }
+                    cx to midY
+                }
+                copyLine != null -> {
+                    val (cx, cy) = scalePoint(copyLine.bounds.centerX(), copyLine.bounds.centerY(), bmpW, bmpH, w, h)
+                    cx to (cy + (h * 0.056).toInt()).coerceAtMost(h - 10)
+                }
+                else -> {
+                    val (ix, iy) = scalePoint(importLine!!.bounds.centerX(), importLine.bounds.centerY(), bmpW, bmpH, w, h)
+                    ix to (iy - (h * 0.056).toInt()).coerceAtLeast(10)
+                }
+            }
+
+            // Nếu ô nằm quá sát mép dưới (>90% chiều cao), cuộn nhẹ lên một chút để bấm chuẩn và nhìn rõ nút Import code
+            if (boxY > (h * 0.90).toInt()) {
                 BotRepository.logInfo("Ô 'paste a config code...' sát mép dưới ($boxY), cuộn nhẹ lên...")
-                AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.72).toInt(), configsSwipeX, (h * 0.48).toInt(), 380L)
+                AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.72).toInt(), configsSwipeX, (h * 0.52).toInt(), 380L)
                 delay(850L)
                 continue
             }
@@ -303,7 +344,7 @@ object Stage3Runner {
 
             val jsonSeenInBox = findLineInRegion(
                 lines = afterLines,
-                pattern = "Folder|BigFroot|DShop|AutoWeather|SwordBlood|blush",
+                pattern = "Folder|BigFroot|DShop|AutoWeather|SwordBlood|blush|Dropdown|Use",
                 minX = colMinX,
                 maxX = colMaxX,
                 bmpW = vW,
