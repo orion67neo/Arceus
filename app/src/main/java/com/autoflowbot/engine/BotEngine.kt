@@ -1251,27 +1251,21 @@ object BotEngine {
                 BotRepository.logWarn("Chưa thấy ô nhập Mật khẩu trên web (lần $attempt).")
             }
 
-            var rootsSubmit = AccessibilityNodeExt.collectSearchRoots(service)
-            var loginBtn = AccessibilityNodeExt.findNodeByTextOptions(
+            // Luôn ẩn bàn phím ảo (nếu đang mở) để tránh che nút Log In trên màn hình nhỏ (720x1280)
+            val hasIme = runCatching {
+                service.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            }.getOrDefault(false)
+            if (hasIme) {
+                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                delay(500L)
+            }
+
+            val rootsSubmit = AccessibilityNodeExt.collectSearchRoots(service)
+            val loginBtn = AccessibilityNodeExt.findNodeByTextOptions(
                 roots = rootsSubmit,
                 pattern = "Đăng nhập|Log In|Sign In",
                 index = -1
             )
-            if (loginBtn == null) {
-                val hasIme = runCatching {
-                    service.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-                }.getOrDefault(false)
-                if (hasIme) {
-                    service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-                    delay(500L)
-                    rootsSubmit = AccessibilityNodeExt.collectSearchRoots(service)
-                    loginBtn = AccessibilityNodeExt.findNodeByTextOptions(
-                        roots = rootsSubmit,
-                        pattern = "Đăng nhập|Log In|Sign In",
-                        index = -1
-                    )
-                }
-            }
             if (loginBtn != null) {
                 val loginRect = android.graphics.Rect()
                 loginBtn.getBoundsInScreen(loginRect)
