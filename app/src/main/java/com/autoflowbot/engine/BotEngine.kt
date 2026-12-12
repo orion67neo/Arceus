@@ -1147,6 +1147,7 @@ object BotEngine {
         maxAttempts: Int
     ): Boolean {
         val loginFormPattern = "Đăng nhập vào Roblox|Login to Roblox|Bạn quên Mật khẩu|Forgot Password"
+        val accountRecoveryPattern = "Roblox account recovery|account recovery|forgot-password|Khôi phục tài khoản"
         val continueBrowserPattern = "Continue in browser|Tiếp tục trong trình duyệt"
         val loggedInHomePattern = "Finish Account Set Up|Friends|Bạn bè|Trang chủ|Home|Settings|Cài đặt"
         val username = config.accountUsername.trim()
@@ -1157,16 +1158,38 @@ object BotEngine {
             return false
         }
 
+        fun isOnAccountRecovery(roots: List<android.view.accessibility.AccessibilityNodeInfo>): Boolean {
+            return AccessibilityNodeExt.findNodeByTextOptions(roots, accountRecoveryPattern) != null
+        }
+
         fun isOnLoginForm(roots: List<android.view.accessibility.AccessibilityNodeInfo>): Boolean {
+            if (isOnAccountRecovery(roots)) return false
             return AccessibilityNodeExt.findNodeByTextOptions(roots, loginFormPattern) != null
         }
 
         fun isOnLoggedInHome(roots: List<android.view.accessibility.AccessibilityNodeInfo>): Boolean {
-            if (isOnLoginForm(roots)) return false
+            if (isOnAccountRecovery(roots) || isOnLoginForm(roots)) return false
             if (AccessibilityNodeExt.findNodeByTextOptions(roots, continueBrowserPattern) != null) return false
             return AccessibilityNodeExt.findNodeByViewId(roots, "nav-settings") != null ||
                 AccessibilityNodeExt.findNodeByTextOptions(roots, loggedInHomePattern, exactOnly = true) != null ||
                 AccessibilityNodeExt.findNodeByTextOptions(roots, "Finish Account Set Up|Friends (|Bạn bè (") != null
+        }
+
+        suspend fun resetAndReopenRobloxWeb() {
+            BotRepository.logWarn("Phát hiện trang Roblox account recovery! Đang tắt hết web và mở lại roblox.com/vi...")
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            delay(600L)
+            val freshIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.roblox.com/vi")).apply {
+                setPackage("com.android.chrome")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            }
+            runCatching { service.startActivity(freshIntent) }.onFailure {
+                val fallback = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.roblox.com/vi")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                }
+                runCatching { service.startActivity(fallback) }
+            }
+            delay(3000L)
         }
 
         // Chờ tối đa 30s cho trang web tải xong (hiện form đăng nhập, nút Tiếp tục trong trình duyệt, hoặc trang Home)
@@ -1178,6 +1201,10 @@ object BotEngine {
                 continue
             }
             val r = AccessibilityNodeExt.collectSearchRoots(service)
+            if (isOnAccountRecovery(r)) {
+                resetAndReopenRobloxWeb()
+                continue
+            }
             val ready = isOnLoginForm(r) ||
                 isOnLoggedInHome(r) ||
                 AccessibilityNodeExt.findNodeByTextOptions(r, continueBrowserPattern) != null ||
@@ -1192,6 +1219,10 @@ object BotEngine {
                 delay(1200L)
             }
             var rootsNow = AccessibilityNodeExt.collectSearchRoots(service)
+            if (isOnAccountRecovery(rootsNow)) {
+                resetAndReopenRobloxWeb()
+                continue
+            }
 
             // Nếu đang ở màn hình hỏi "Continue in browser" / "Tiếp tục trong trình duyệt" thì bấm trước
             if (!isOnLoginForm(rootsNow)) {
@@ -1238,12 +1269,21 @@ object BotEngine {
             }
 
             val rootsAfterUser = AccessibilityNodeExt.collectSearchRoots(service)
-            val passNode = AccessibilityNodeExt.findEditableNode(
-                roots = rootsAfterUser,
-                targetId = null,
-                hint = "Mật khẩu|Password",
-                index = 1
-            )
+            if (isOnAccountRecovery(rootsAfterUser)) {
+                resetAndReopenRobloxWeb()
+                continue
+            }
+            val editableCount = AccessibilityNodeExt.countEditableNodes(rootsAfterUser)
+            val passNode = if (editableCount >= 2) {
+                AccessibilityNodeExt.findEditableNode(
+                    roots = rootsAfterUser,
+                    targetId = null,
+                    hint = "Mật khẩu|Password",
+                    index = 1
+                )
+            } else {
+                null
+            }
             if (passNode != null) {
                 AccessibilityNodeExt.performInputText(passNode, password)
                 delay(450L)
@@ -1280,6 +1320,10 @@ object BotEngine {
             val checkDeadline = System.currentTimeMillis() + 12_000L
             while (coroutineContext.isActive && System.currentTimeMillis() < checkDeadline) {
                 val checkRoots = AccessibilityNodeExt.collectSearchRoots(service)
+                if (isOnAccountRecovery(checkRoots)) {
+                    resetAndReopenRobloxWeb()
+                    break
+                }
                 if (!isOnLoginForm(checkRoots)) {
                     val continueAfter = AccessibilityNodeExt.findNodeByTextOptions(checkRoots, continueBrowserPattern)
                     if (continueAfter != null) {
