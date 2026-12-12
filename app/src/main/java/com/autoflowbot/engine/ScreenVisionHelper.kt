@@ -179,9 +179,9 @@ object ScreenVisionHelper {
         val h = bitmap.height
         val overlay = FloatingLogOverlayManager.currentOverlayRectOnScreen()
 
-        // Nút tam giác xanh lá nằm trong cửa sổ NEO (cả dạng nổi giữa/phải màn hình lẫn toàn màn hình: x 30%..96%, y 45%..95%)
+        // Nút tam giác xanh lá nằm trong cửa sổ NEO (loại trừ thanh menu bên phải x > 90% như Quests/Guild/Profile/Areas)
         val xStart = (w * 0.30f).toInt()
-        val xEnd = (w * 0.96f).toInt()
+        val xEnd = (w * 0.90f).toInt()
         val yStart = (h * 0.45f).toInt()
         val yEnd = (h * 0.95f).toInt()
         val colStep = 2
@@ -245,7 +245,9 @@ object ScreenVisionHelper {
                     xStart + cEnd * colStep,
                     maxY
                 )
-                if (rect.width() in 8..(w * 0.14f).toInt() && rect.height() >= 8) {
+                val maxBtnDim = (h * 0.12f).toInt().coerceAtLeast(45)
+                val aspect = rect.width().toFloat() / rect.height().coerceAtLeast(1).toFloat()
+                if (rect.width() in 10..maxBtnDim && rect.height() in 10..maxBtnDim && aspect in 0.55f..1.80f) {
                     // Chọn cụm có nhiều pixel xanh nhất (tam giác lớn), nếu xấp xỉ nhau ưu tiên cụm bên phải
                     if (totalPx > bestPixels || (totalPx >= bestPixels * 0.85 && bestRect != null && rect.centerX() > bestRect.centerX())) {
                         bestPixels = totalPx

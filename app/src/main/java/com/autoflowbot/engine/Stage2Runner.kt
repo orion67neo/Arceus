@@ -982,12 +982,14 @@ object Stage2Runner {
             }
 
             val scaledGreen = greenRect?.let { scalePoint(it.centerX(), it.centerY(), bmpW, bmpH, w, h) }
+            val editorMaxX = (scaledGreen?.first ?: (w * 0.62f).toInt()) + 20
             val editorMaxY = scaledGreen?.second ?: (h * 0.70).toInt()
 
-            // Chỉ xác nhận mã đã điền khi nằm TRONG vùng khung code NEO (phía trên nút tam giác xanh lá)
+            // Chỉ xác nhận mã đã điền khi nằm ĐÚNG TRONG khung code bên trái NEO (loại trừ cột Search scripts bên phải)
             val scriptFoundInEditor = currentLines.any { line ->
-                val (_, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
-                ly in (h * 0.12).toInt()..editorMaxY &&
+                val (lx, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
+                lx <= editorMaxX &&
+                    ly in (h * 0.12).toInt()..editorMaxY &&
                     ScreenOcrHelper.findTextRectInLines(listOf(line), scriptVerifyPattern) != null
             }
             if (scriptFoundInEditor) {
@@ -997,12 +999,12 @@ object Stage2Runner {
 
             // Tính vị trí trung tâm khung nhập code (nằm phía trên và bên trái nút tam giác xanh lá, hỗ trợ cả NEO nổi giữa màn hình lẫn toàn màn hình)
             val editorX = if (scaledGreen != null) {
-                (scaledGreen.first - (w * 0.16f).toInt()).coerceIn((w * 0.30f).toInt(), (w * 0.72f).toInt())
+                (scaledGreen.first - (w * 0.14f).toInt()).coerceIn((w * 0.28f).toInt(), (w * 0.72f).toInt())
             } else {
-                (w * 0.44f).toInt()
+                (w * 0.42f).toInt()
             }
             val editorY = if (scaledGreen != null) {
-                (scaledGreen.second - (h * 0.20f).toInt()).coerceIn((h * 0.26f).toInt(), (h * 0.55f).toInt())
+                (scaledGreen.second - (h * 0.21f).toInt()).coerceIn((h * 0.28f).toInt(), (h * 0.54f).toInt())
             } else {
                 (h * 0.46f).toInt()
             }
@@ -1014,6 +1016,11 @@ object Stage2Runner {
 
             val roots = AccessibilityNodeExt.collectSearchRoots(s)
             val editNode = AccessibilityNodeExt.findEditableNode(roots, targetId = null, hint = null, index = 0)
+                ?.takeIf { node ->
+                    val hint = node.hintText?.toString().orEmpty()
+                    val r = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+                    !hint.contains("search", ignoreCase = true) && !r.isEmpty && r.centerX() <= editorMaxX
+                }
             if (editNode != null) {
                 BotRepository.logInfo("Đã mở ô nhập hệ thống, đang điền trực tiếp đoạn mã...")
                 AccessibilityNodeExt.performInputText(editNode, BF_LOADER_SCRIPT)
@@ -1029,7 +1036,7 @@ object Stage2Runner {
                 delay(750L)
             } else if (scaledGreen != null) {
                 // Chỉ bấm nút Paste khi tìm thấy chắc chắn nút tam giác xanh lá trong cửa sổ NEO (không bao giờ bấm xuống vùng UI game)
-                val pasteX = (scaledGreen.first - (w * 0.095f).toInt()).coerceAtLeast((w * 0.34f).toInt())
+                val pasteX = (scaledGreen.first - (w * 0.080f).toInt()).coerceAtLeast((w * 0.34f).toInt())
                 val pasteY = scaledGreen.second
                 BotRepository.logInfo("Bấm nút dán Clipboard trong khung NEO ($pasteX, $pasteY)...")
                 AccessibilityNodeExt.dispatchTap(s, pasteX, pasteY)
@@ -1044,8 +1051,9 @@ object Stage2Runner {
             val vH = vBmp?.height ?: 0
             if (vBmp != null && !vBmp.isRecycled) vBmp.recycle()
             val verified = verifyLines.any { line ->
-                val (_, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), vW, vH, w, h)
-                ly in (h * 0.12).toInt()..editorMaxY &&
+                val (lx, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), vW, vH, w, h)
+                lx <= editorMaxX &&
+                    ly in (h * 0.12).toInt()..editorMaxY &&
                     ScreenOcrHelper.findTextRectInLines(listOf(line), scriptVerifyPattern) != null
             }
             if (verified) {
