@@ -102,7 +102,7 @@ class FloatingLogOverlayManager(private val context: Context) {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(8)
-            y = dp(240)
+            y = dp(500)
         }
 
         val cardBg = GradientDrawable().apply {

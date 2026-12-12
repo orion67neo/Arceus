@@ -12,6 +12,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.autoflowbot.data.BotRepository
 import com.autoflowbot.installer.ApkInstallerHelper
 import com.autoflowbot.model.BotStatus
+import com.autoflowbot.service.FloatingLogOverlayManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -519,19 +520,39 @@ object Stage2Runner {
                 }
                 val (cx, cy) = scalePoint(rawX, titleLine.bounds.centerY(), bmpW, bmpH, w, h)
                 val (_, topY) = scalePoint(rawX, titleLine.bounds.top, bmpW, bmpH, w, h)
+                val overlay = FloatingLogOverlayManager.currentOverlayRectOnScreen()
                 if (attempt % 2 == 1) {
-                    // Lần lẻ: bấm vào bức ảnh ngay phía trên tên game (đúng cột X của game, kể cả lưới 2 cột)
+                    // Lần lẻ: bấm vào bức ảnh ngay phía trên tên game (dịch X né PiP nếu bị đè)
                     val imgY = (topY - h * 0.11).toInt().coerceAtLeast((h * 0.22).toInt())
-                    BotRepository.logInfo("Bấm ảnh game Anime Adventures ($cx, $imgY)...")
-                    AccessibilityNodeExt.dispatchTap(s, cx, imgY)
+                    val safeX = if (overlay != null && overlay.contains(cx, imgY)) {
+                        (overlay.right + 48).coerceAtMost((w * 0.85).toInt())
+                    } else {
+                        cx
+                    }
+                    BotRepository.logInfo("Bấm ảnh game Anime Adventures ($safeX, $imgY)...")
+                    AccessibilityNodeExt.dispatchTap(s, safeX, imgY)
                 } else {
-                    // Lần chẵn: bấm trực tiếp vào dòng tên game
-                    BotRepository.logInfo("Bấm tên game '${titleLine.text}' ($cx, $cy)...")
-                    AccessibilityNodeExt.dispatchTap(s, cx, cy)
+                    // Lần chẵn: bấm trực tiếp vào dòng tên game (dịch X né PiP nếu bị đè)
+                    val safeX = if (overlay != null && overlay.contains(cx, cy)) {
+                        (overlay.right + 48).coerceAtMost((w * 0.85).toInt())
+                    } else {
+                        cx
+                    }
+                    BotRepository.logInfo("Bấm tên game '${titleLine.text}' ($safeX, $cy)...")
+                    AccessibilityNodeExt.dispatchTap(s, safeX, cy)
                 }
             } else {
-                // Fallback bấm giữa ảnh đầu tiên
-                AccessibilityNodeExt.dispatchTap(s, w / 2, (h * 0.40).toInt())
+                // Fallback bấm nửa phải bức ảnh đầu tiên (né hoàn toàn khung PiP bên trái)
+                val overlay = FloatingLogOverlayManager.currentOverlayRectOnScreen()
+                val rawTx = (w * 0.76).toInt()
+                val ty = if (attempt % 2 == 1) (h * 0.36).toInt() else (h * 0.46).toInt()
+                val tx = if (overlay != null && overlay.contains(rawTx, ty)) {
+                    (overlay.right + 48).coerceAtMost((w * 0.85).toInt())
+                } else {
+                    rawTx
+                }
+                BotRepository.logInfo("Fallback bấm ảnh game Anime Adventures ($tx, $ty) lần $attempt...")
+                AccessibilityNodeExt.dispatchTap(s, tx, ty)
             }
 
             val waitEnd = System.currentTimeMillis() + 3000L
