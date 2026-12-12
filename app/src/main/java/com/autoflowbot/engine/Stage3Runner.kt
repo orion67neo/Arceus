@@ -422,19 +422,34 @@ object Stage3Runner {
             BotRepository.logInfo("Bấm nút 'Import code' tại ($tx, $ty) (lần $attempt)...")
             AccessibilityNodeExt.dispatchTap(s, tx, ty)
 
-            // Quét nhanh liên tục trong ~6 giây vì toast BigFroot tự biến mất sau vài giây
+            // Quét nhanh liên tục trong ~6 giây vì toast BigFroot ở góc dưới phải tự biến mất sau vài giây
             val toastDeadline = System.currentTimeMillis() + 6_500L
+            var lastToastSnippet = ""
             while (coroutineContext.isActive && System.currentTimeMillis() < toastDeadline) {
                 delay(350L)
-                val pollLines = ScreenOcrHelper.scanScreenLines(s)
+                val (tBmp, pollLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+                val tW = tBmp?.width ?: 0
+                val tH = tBmp?.height ?: 0
+                if (tBmp != null && !tBmp.isRecycled) tBmp.recycle()
+
                 val toastRect = ScreenOcrHelper.findTextRectInLines(
                     pollLines,
-                    "saved as event|press load to apply"
+                    "saved as event|press load to apply|saved as|imported|press load"
                 )
                 if (toastRect != null) {
                     BotRepository.logSuccess("Nhận thông báo import thành công: 'saved as event, press Load to apply'!")
                     return
                 }
+                val bottomRightTexts = pollLines.mapNotNull { line ->
+                    val (lx, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), tW, tH, w, h)
+                    if (lx > (w * 0.62).toInt() && ly > (h * 0.72).toInt()) line.text else null
+                }
+                if (bottomRightTexts.isNotEmpty()) {
+                    lastToastSnippet = bottomRightTexts.joinToString(" | ")
+                }
+            }
+            if (lastToastSnippet.isNotBlank()) {
+                BotRepository.logWarn("Toast BigFroot: $lastToastSnippet")
             }
             BotRepository.logWarn("Chưa thấy toast 'saved as event' sau khi bấm Import code (lần $attempt), tiếp tục kiểm tra dưới config name...")
             // Dù toast tắt quá nhanh giữa 2 lần chụp, vẫn có thể đã import xong -> bước 4 sẽ xác nhận/chọn lại

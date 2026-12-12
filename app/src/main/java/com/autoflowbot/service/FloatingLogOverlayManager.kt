@@ -409,6 +409,7 @@ class FloatingLogOverlayManager(private val context: Context) {
             } else {
                 dp(8)
             }
+            params.y = if (moveRight) dp(8) else dp(500)
             runCatching { windowManager.updateViewLayout(view, params) }
             updateOverlayBounds(view, params)
         }
