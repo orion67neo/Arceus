@@ -76,7 +76,7 @@ object Stage2Runner {
             val preMenuCount = countWholeWordMatches(preLines, lobbyMenuKeywords)
             val preNeoOpen = ScreenOcrHelper.findTextRectInLines(
                 preLines,
-                "Arceus Hub|Best Scripts|Keyless|Search scripts|Script n"
+                "Arceus Hub|Best Scripts|Keyless|Files|Search scripts|Script n"
             ) != null
             if (preBigFrootCount >= 3) {
                 BotRepository.logSuccess("Phát hiện bảng BigFroot đã mở sẵn, nhảy thẳng tới bước kéo tìm Settings!")
@@ -794,7 +794,7 @@ object Stage2Runner {
         serviceProvider: () -> AccessibilityService?
     ) {
         // Không dùng chữ 'NEO' đứng một mình để tránh nhận nhầm tên người chơi trong lobby (ví dụ orion67neo)
-        val neoPanelPattern = "Arceus Hub|Best Scripts|Gravity|Keyless|Search scripts|Script n"
+        val neoPanelPattern = "Arceus Hub|Best Scripts|Gravity|Keyless|Files|Search scripts|Script n"
         val deadline = System.currentTimeMillis() + 35_000L
         var triedDefaultSpot = false
         var clickCount = 0
