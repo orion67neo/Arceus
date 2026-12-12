@@ -855,7 +855,7 @@ object Stage2Runner {
     ) {
         val editorPattern = "Files|Search scripts|Script n"
         val deadline = System.currentTimeMillis() + 20_000L
-        val xCandidates = listOf(0.545, 0.525, 0.565)
+        val jitters = listOf(0, -18, 18)
         var attempt = 0
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
@@ -870,8 +870,18 @@ object Stage2Runner {
                 return
             }
 
+            val refH = if (bmpH > 0) bmpH else AccessibilityNodeExt.realScreenSize(context).second
+            val neoLine = lines.firstOrNull {
+                stripLeadingIconArtifact(it.normalized) == "neo" &&
+                    it.bounds.centerY() < (refH * 0.45f).toInt()
+            }
+
             val redXRect = try {
-                bmp?.let { ScreenVisionHelper.findRedCloseButton(it) }
+                bmp?.let { b ->
+                    neoLine?.let {
+                        ScreenVisionHelper.findRedCloseButtonNearRow(b, it.bounds.centerY(), it.bounds.right + 80)
+                    } ?: ScreenVisionHelper.findRedCloseButton(b)
+                }
             } finally {
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
             }
@@ -882,13 +892,20 @@ object Stage2Runner {
                 val (tx, ty) = scalePoint(codeTabRect.centerX(), codeTabRect.centerY(), bmpW, bmpH, w, h)
                 BotRepository.logInfo("OCR thấy '</>' tại ($tx, $ty), đang bấm...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
+            } else if (neoLine != null && redXRect != null) {
+                val jitter = jitters[(attempt - 1) % jitters.size]
+                val rawX = neoLine.bounds.left + ((redXRect.centerX() - neoLine.bounds.left) * 0.53f).toInt() + jitter
+                val rawY = redXRect.centerY()
+                val (tx, ty) = scalePoint(rawX, rawY, bmpW, bmpH, w, h)
+                BotRepository.logInfo("Neo theo thanh tiêu đề NEO -> bấm tab </> tại ($tx, $ty) lần $attempt...")
+                AccessibilityNodeExt.dispatchTap(s, tx, ty)
             } else {
-                val xPct = xCandidates[(attempt - 1) % xCandidates.size]
-                val tx = (w * xPct).toInt()
-                val ty = redXRect?.let {
-                    scalePoint(it.centerX(), it.centerY(), bmpW, bmpH, w, h).second
-                } ?: (h * 0.068).toInt()
-                BotRepository.logInfo("Chạm tab </> trên thanh trên cùng ($tx, $ty) lần $attempt...")
+                val (tx, ty) = if (attempt % 2 == 1) {
+                    (w * 0.523).toInt() to (h * 0.282).toInt()
+                } else {
+                    (w * 0.545).toInt() to (h * 0.068).toInt()
+                }
+                BotRepository.logInfo("Fallback chạm tab </> ($tx, $ty) lần $attempt...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             }
 
@@ -948,16 +965,16 @@ object Stage2Runner {
                 return
             }
 
-            // Tính vị trí trung tâm khung nhập code (nằm phía trên và bên trái nút tam giác xanh lá, tuyệt đối tránh mọi UI game)
+            // Tính vị trí trung tâm khung nhập code (nằm phía trên và bên trái nút tam giác xanh lá, hỗ trợ cả NEO nổi giữa màn hình lẫn toàn màn hình)
             val editorX = if (scaledGreen != null) {
-                (scaledGreen.first - (w * 0.18f).toInt()).coerceIn((w * 0.44f).toInt(), (w * 0.78f).toInt())
+                (scaledGreen.first - (w * 0.16f).toInt()).coerceIn((w * 0.30f).toInt(), (w * 0.72f).toInt())
             } else {
-                (w * 0.64f).toInt()
+                (w * 0.44f).toInt()
             }
             val editorY = if (scaledGreen != null) {
-                (scaledGreen.second - (h * 0.28f).toInt()).coerceIn((h * 0.20f).toInt(), (h * 0.48f).toInt())
+                (scaledGreen.second - (h * 0.20f).toInt()).coerceIn((h * 0.26f).toInt(), (h * 0.55f).toInt())
             } else {
-                (h * 0.34f).toInt()
+                (h * 0.46f).toInt()
             }
 
             // BẮT BUỘC click vào bên trong ô nhập code trước tiên
@@ -982,7 +999,7 @@ object Stage2Runner {
                 delay(750L)
             } else if (scaledGreen != null) {
                 // Chỉ bấm nút Paste khi tìm thấy chắc chắn nút tam giác xanh lá trong cửa sổ NEO (không bao giờ bấm xuống vùng UI game)
-                val pasteX = (scaledGreen.first - (w * 0.125f).toInt()).coerceAtLeast((w * 0.42f).toInt())
+                val pasteX = (scaledGreen.first - (w * 0.095f).toInt()).coerceAtLeast((w * 0.34f).toInt())
                 val pasteY = scaledGreen.second
                 BotRepository.logInfo("Bấm nút dán Clipboard trong khung NEO ($pasteX, $pasteY)...")
                 AccessibilityNodeExt.dispatchTap(s, pasteX, pasteY)
@@ -1041,9 +1058,11 @@ object Stage2Runner {
                 BotRepository.logInfo("Phát hiện nút tam giác xanh lá tại ($tx, $ty), đang bấm...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             } else {
-                // Cửa sổ NEO nổi có nút tam giác xanh lá ở (85.4%, 62%) — không bao giờ bấm xuống thanh nhân vật dưới đáy
-                val tx = (w * 0.854).toInt()
-                val ty = (h * 0.620).toInt()
+                val (tx, ty) = if (attempt % 2 == 1) {
+                    (w * 0.565).toInt() to (h * 0.675).toInt()
+                } else {
+                    (w * 0.854).toInt() to (h * 0.620).toInt()
+                }
                 BotRepository.logInfo("Fallback bấm nút tam giác xanh lá ($tx, $ty) lần $attempt...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             }
@@ -1126,8 +1145,18 @@ object Stage2Runner {
                 return
             }
 
+            val refH = if (bmpH > 0) bmpH else AccessibilityNodeExt.realScreenSize(context).second
+            val neoLine = lines.firstOrNull {
+                stripLeadingIconArtifact(it.normalized) == "neo" &&
+                    it.bounds.centerY() < (refH * 0.45f).toInt()
+            }
+
             val redXRect = try {
-                bmp?.let { ScreenVisionHelper.findRedCloseButton(it) }
+                bmp?.let { b ->
+                    neoLine?.let {
+                        ScreenVisionHelper.findRedCloseButtonNearRow(b, it.bounds.centerY(), it.bounds.right + 80)
+                    } ?: ScreenVisionHelper.findRedCloseButton(b)
+                }
             } finally {
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
             }
@@ -1138,8 +1167,11 @@ object Stage2Runner {
                 BotRepository.logInfo("Phát hiện nút X đỏ tại ($tx, $ty), đang bấm...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             } else {
-                val tx = (w * 0.958).toInt()
-                val ty = (h * 0.068).toInt()
+                val (tx, ty) = if (attempt % 2 == 1) {
+                    (w * 0.731).toInt() to (h * 0.282).toInt()
+                } else {
+                    (w * 0.958).toInt() to (h * 0.068).toInt()
+                }
                 BotRepository.logInfo("Fallback bấm nút X đóng bảng NEO ($tx, $ty) lần $attempt...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             }

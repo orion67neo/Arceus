@@ -294,6 +294,84 @@ object ScreenVisionHelper {
         return rect
     }
 
+    /**
+     * Tìm nút dấu X đỏ trên cùng hàng ngang với tiêu đề NEO (hỗ trợ cả cửa sổ NEO nổi ở giữa màn hình
+     * lẫn toàn màn hình, chọn cụm đỏ ĐẦU TIÊN bên phải chữ NEO để tránh bấm nhầm dấu X popup game).
+     */
+    fun findRedCloseButtonNearRow(bitmap: Bitmap, rowY: Int, minX: Int): Rect? {
+        val w = bitmap.width
+        val h = bitmap.height
+        val yStart = (rowY - 32).coerceAtLeast(0)
+        val yEnd = (rowY + 32).coerceAtMost(h - 1)
+        val xStart = minX.coerceIn(0, (w - 1).coerceAtLeast(0))
+        if (xStart >= w - 1 || yStart > yEnd) return null
+
+        val colStep = 2
+        val numCols = ((w - xStart) / colStep) + 1
+        val colCounts = IntArray(numCols)
+        val colMinY = IntArray(numCols) { Int.MAX_VALUE }
+        val colMaxY = IntArray(numCols) { Int.MIN_VALUE }
+
+        var y = yStart
+        while (y <= yEnd) {
+            var x = xStart
+            while (x < w) {
+                if (isNeoCloseRed(bitmap.getPixel(x, y))) {
+                    val idx = (x - xStart) / colStep
+                    if (idx in 0 until numCols) {
+                        colCounts[idx]++
+                        if (y < colMinY[idx]) colMinY[idx] = y
+                        if (y > colMaxY[idx]) colMaxY[idx] = y
+                    }
+                }
+                x += colStep
+            }
+            y += 2
+        }
+
+        val maxGapCols = 16 / colStep
+        var i = 0
+        while (i < numCols) {
+            if (colCounts[i] == 0) {
+                i++
+                continue
+            }
+            val cStart = i
+            var cEnd = i
+            var gap = 0
+            var totalPx = 0
+            var cMinY = Int.MAX_VALUE
+            var cMaxY = Int.MIN_VALUE
+
+            while (i < numCols) {
+                if (colCounts[i] > 0) {
+                    gap = 0
+                    cEnd = i
+                    totalPx += colCounts[i]
+                    if (colMinY[i] < cMinY) cMinY = colMinY[i]
+                    if (colMaxY[i] > cMaxY) cMaxY = colMaxY[i]
+                } else {
+                    gap++
+                    if (gap > maxGapCols) break
+                }
+                i++
+            }
+
+            if (totalPx >= 8) {
+                val rect = Rect(
+                    xStart + cStart * colStep,
+                    cMinY,
+                    xStart + cEnd * colStep,
+                    cMaxY
+                )
+                if (rect.width() in 6..(w * 0.08f).toInt() && rect.height() >= 6) {
+                    return rect
+                }
+            }
+        }
+        return null
+    }
+
     private fun detectBlueBorderedSquareAround(
         bitmap: Bitmap,
         cx: Int,
