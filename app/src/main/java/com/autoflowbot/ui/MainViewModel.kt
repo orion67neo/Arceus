@@ -421,7 +421,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             accountUsername = state.accountUsername.trim(),
             accountPassword = state.accountPassword,
             autoFillLogin = state.autoFillLogin,
-            startStage = state.startStage.coerceIn(1, 2),
+            startStage = state.startStage.coerceIn(1, 3),
             savedAccounts = state.savedAccounts,
             accountServerUrl = state.accountServerUrl.trim(),
             accountServerApiKey = state.accountServerApiKey.trim(),
