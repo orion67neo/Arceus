@@ -131,7 +131,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onStartStageChange(stage: Int) {
-        _uiState.update { it.copy(startStage = stage.coerceIn(1, 2)) }
+        _uiState.update { it.copy(startStage = stage.coerceIn(1, 3)) }
     }
 
     fun saveAccountLocally() {

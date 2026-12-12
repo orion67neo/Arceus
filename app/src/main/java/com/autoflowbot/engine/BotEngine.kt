@@ -200,7 +200,27 @@ object BotEngine {
 
         var activeConfig = configOverride ?: BotRepository.ensureLoaded()
 
-        // Nếu người dùng chọn bắt đầu từ Chặng 2 -> nhảy thẳng sang Chặng 2 ngay lập tức (không đồng bộ config, bỏ qua tải/cài & Chặng 1)
+        // Nếu người dùng chọn bắt đầu từ Chặng 3 -> nhảy thẳng sang Chặng 3 (Import config 'event', Load, đợi Level info, gửi Discord)
+        if (activeConfig.startStage == 3) {
+            BotRepository.logInfo("Bắt đầu trực tiếp từ Chặng 3 (bỏ qua đồng bộ/cài đặt, Chặng 1 và Chặng 2).")
+            Stage3Runner.run(
+                context = context,
+                serviceProvider = serviceProvider,
+                accountName = activeConfig.accountUsername.trim(),
+                waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
+            )
+            BotRepository.updateRuntimeState(
+                isRunning = false,
+                status = BotStatus.COMPLETED,
+                currentStepDescription = "Đã hoàn tất Chặng 3!",
+                currentStepIndex = 7,
+                totalSteps = 7
+            )
+            BotRepository.logSuccess("Hoàn tất toàn bộ Chặng 3!")
+            return
+        }
+
+        // Nếu người dùng chọn bắt đầu từ Chặng 2 -> chạy Chặng 2 rồi nối tiếp sang Chặng 3
         if (activeConfig.startStage == 2) {
             BotRepository.logInfo("Bắt đầu trực tiếp từ Chặng 2 (bỏ qua đồng bộ/cài đặt và Chặng 1).")
             Stage2Runner.run(
@@ -208,14 +228,21 @@ object BotEngine {
                 serviceProvider = serviceProvider,
                 waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
             )
+            coroutineContext.ensureActive()
+            Stage3Runner.run(
+                context = context,
+                serviceProvider = serviceProvider,
+                accountName = activeConfig.accountUsername.trim(),
+                waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
+            )
             BotRepository.updateRuntimeState(
                 isRunning = false,
                 status = BotStatus.COMPLETED,
-                currentStepDescription = "Đã hoàn tất Chặng 2!",
-                currentStepIndex = 20,
-                totalSteps = 20
+                currentStepDescription = "Đã hoàn tất Chặng 2 & Chặng 3!",
+                currentStepIndex = 7,
+                totalSteps = 7
             )
-            BotRepository.logSuccess("Hoàn tất toàn bộ Chặng 2!")
+            BotRepository.logSuccess("Hoàn tất toàn bộ Chặng 2 & Chặng 3!")
             return
         }
 
@@ -403,7 +430,7 @@ object BotEngine {
             )
         }
 
-        // Sau khi hoàn tất Chặng 1 (20 bước) -> nối tiếp sang Chặng 2
+        // Sau khi hoàn tất Chặng 1 (20 bước) -> nối tiếp sang Chặng 2 -> nối tiếp sang Chặng 3
         coroutineContext.ensureActive()
         Stage2Runner.run(
             context = context,
@@ -411,14 +438,22 @@ object BotEngine {
             waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
         )
 
+        coroutineContext.ensureActive()
+        Stage3Runner.run(
+            context = context,
+            serviceProvider = serviceProvider,
+            accountName = activeConfig.accountUsername.trim(),
+            waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
+        )
+
         BotRepository.updateRuntimeState(
             isRunning = false,
             status = BotStatus.COMPLETED,
-            currentStepDescription = "Đã hoàn tất Chặng 1 & Chặng 2!",
-            currentStepIndex = 20,
-            totalSteps = 20
+            currentStepDescription = "Đã hoàn tất Chặng 1, 2 & 3!",
+            currentStepIndex = 7,
+            totalSteps = 7
         )
-        BotRepository.logSuccess("Hoàn tất toàn bộ quy trình (Chặng 1 + Chặng 2)!")
+        BotRepository.logSuccess("Hoàn tất toàn bộ quy trình (Chặng 1 + Chặng 2 + Chặng 3)!")
     }
 
     private suspend fun launchTargetAppWithFallback(
