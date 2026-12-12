@@ -92,7 +92,20 @@ object BotRepository {
         val prefs = appContext.botDataStore.data.first()
         val isInit = prefs[KEY_INITIALIZED] ?: false
         val resolved = if (!isInit) {
-            val restoredAccounts = readAccountsBackupFile()
+            val restoredAccounts = readAccountsBackupFile().ifEmpty {
+                if (DefaultConfig.DEFAULT_ACCOUNT_USERNAME.isNotBlank() &&
+                    DefaultConfig.DEFAULT_ACCOUNT_PASSWORD.isNotBlank()
+                ) {
+                    listOf(
+                        SavedAccount(
+                            username = DefaultConfig.DEFAULT_ACCOUNT_USERNAME,
+                            password = DefaultConfig.DEFAULT_ACCOUNT_PASSWORD
+                        )
+                    )
+                } else {
+                    emptyList()
+                }
+            }
             val firstAcc = restoredAccounts.firstOrNull()
             val defaults = BotConfig(
                 accountUsername = firstAcc?.username ?: DefaultConfig.DEFAULT_ACCOUNT_USERNAME,
@@ -113,6 +126,30 @@ object BotRepository {
             } else {
                 savedDownloadUrl
             }
+            val existingUser = prefs[KEY_ACCOUNT_USERNAME].orEmpty()
+            val existingPass = prefs[KEY_ACCOUNT_PASSWORD].orEmpty()
+            val resolvedUser = if (needsBundledStepsUpgrade && existingUser.isBlank()) {
+                DefaultConfig.DEFAULT_ACCOUNT_USERNAME
+            } else {
+                prefs[KEY_ACCOUNT_USERNAME] ?: DefaultConfig.DEFAULT_ACCOUNT_USERNAME
+            }
+            val resolvedPass = if (needsBundledStepsUpgrade && existingUser.isBlank() && existingPass.isBlank()) {
+                DefaultConfig.DEFAULT_ACCOUNT_PASSWORD
+            } else {
+                prefs[KEY_ACCOUNT_PASSWORD] ?: DefaultConfig.DEFAULT_ACCOUNT_PASSWORD
+            }
+            val baseAccounts = decodeSavedAccounts(prefs[KEY_SAVED_ACCOUNTS_JSON])
+                .ifEmpty { readAccountsBackupFile() }
+            val resolvedAccounts = if (
+                needsBundledStepsUpgrade &&
+                resolvedUser.isNotBlank() &&
+                resolvedPass.isNotBlank() &&
+                baseAccounts.none { it.username.equals(resolvedUser, ignoreCase = true) }
+            ) {
+                mergeAccountIntoList(baseAccounts, resolvedUser, resolvedPass)
+            } else {
+                baseAccounts
+            }
             val loadedConfig = BotConfig(
                 remoteConfigUrl = prefs[KEY_REMOTE_CONFIG_URL] ?: DefaultConfig.DEFAULT_REMOTE_CONFIG_URL,
                 downloadUrl = resolvedDownloadUrl,
@@ -128,12 +165,11 @@ object BotRepository {
                 autoConfirmInstall = prefs[KEY_AUTO_CONFIRM_INSTALL] ?: DefaultConfig.DEFAULT_AUTO_CONFIRM_INSTALL,
                 autoLaunchAndRun = prefs[KEY_AUTO_LAUNCH_AND_RUN] ?: DefaultConfig.DEFAULT_AUTO_LAUNCH_AND_RUN,
                 showFloatingLog = prefs[KEY_SHOW_FLOATING_LOG] ?: DefaultConfig.DEFAULT_SHOW_FLOATING_LOG,
-                accountUsername = prefs[KEY_ACCOUNT_USERNAME] ?: DefaultConfig.DEFAULT_ACCOUNT_USERNAME,
-                accountPassword = prefs[KEY_ACCOUNT_PASSWORD] ?: DefaultConfig.DEFAULT_ACCOUNT_PASSWORD,
+                accountUsername = resolvedUser,
+                accountPassword = resolvedPass,
                 autoFillLogin = prefs[KEY_AUTO_FILL_LOGIN] ?: DefaultConfig.DEFAULT_AUTO_FILL_LOGIN,
                 startStage = (prefs[KEY_START_STAGE] ?: 1).coerceIn(1, 3),
-                savedAccounts = decodeSavedAccounts(prefs[KEY_SAVED_ACCOUNTS_JSON])
-                    .ifEmpty { readAccountsBackupFile() },
+                savedAccounts = resolvedAccounts,
                 accountServerUrl = (prefs[KEY_ACCOUNT_SERVER_URL] ?: "")
                     .ifBlank { DefaultConfig.DEFAULT_ACCOUNT_SERVER_URL },
                 accountServerApiKey = prefs[KEY_ACCOUNT_SERVER_API_KEY] ?: "",
