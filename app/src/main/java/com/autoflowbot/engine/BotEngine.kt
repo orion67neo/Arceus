@@ -1149,7 +1149,8 @@ object BotEngine {
         val loginFormPattern = "Đăng nhập vào Roblox|Login to Roblox|Bạn quên Mật khẩu|Forgot Password"
         val accountRecoveryPattern = "Roblox account recovery|account recovery|forgot-password|Khôi phục tài khoản"
         val continueBrowserPattern = "Continue in browser|Tiếp tục trong trình duyệt"
-        val loggedInHomePattern = "Finish Account Set Up|Friends|Bạn bè|Trang chủ|Home|Settings|Cài đặt"
+        val loggedInHomePattern = "Finish Account Set Up|Friends (|Bạn bè (|Recommended For You|Đề xuất cho bạn|Continue Playing|Tiếp tục chơi"
+        val notLoggedInMarkerPattern = "Sign Up|Đăng ký|Đăng nhập|Log In"
         val username = config.accountUsername.trim()
         val password = config.accountPassword
 
@@ -1170,9 +1171,9 @@ object BotEngine {
         fun isOnLoggedInHome(roots: List<android.view.accessibility.AccessibilityNodeInfo>): Boolean {
             if (isOnAccountRecovery(roots) || isOnLoginForm(roots)) return false
             if (AccessibilityNodeExt.findNodeByTextOptions(roots, continueBrowserPattern) != null) return false
+            if (AccessibilityNodeExt.findNodeByTextOptions(roots, notLoggedInMarkerPattern, exactOnly = true) != null) return false
             return AccessibilityNodeExt.findNodeByViewId(roots, "nav-settings") != null ||
-                AccessibilityNodeExt.findNodeByTextOptions(roots, loggedInHomePattern, exactOnly = true) != null ||
-                AccessibilityNodeExt.findNodeByTextOptions(roots, "Finish Account Set Up|Friends (|Bạn bè (") != null
+                AccessibilityNodeExt.findNodeByTextOptions(roots, loggedInHomePattern) != null
         }
 
         suspend fun resetAndReopenRobloxWeb() {
