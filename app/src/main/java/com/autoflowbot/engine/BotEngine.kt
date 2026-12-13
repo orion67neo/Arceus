@@ -874,6 +874,10 @@ object BotEngine {
                     }
 
                     val roots = AccessibilityNodeExt.collectSearchRoots(service)
+                    if (expect != null && AccessibilityNodeExt.findNodeByTextOptions(roots, expect) != null) {
+                        BotRepository.logSuccess("Đã xuất hiện '$expect', hoàn tất bước '${step.value}'.")
+                        return true
+                    }
                     val node = step.targetId?.let { id ->
                         AccessibilityNodeExt.findNodeByViewId(roots = roots, viewId = id)
                     } ?: AccessibilityNodeExt.findNodeByTextOptions(
@@ -881,6 +885,15 @@ object BotEngine {
                         pattern = step.value,
                         index = step.index
                     )
+                    if (node == null && pollCount % 3 == 0) {
+                        val hasIme = runCatching {
+                            service.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                        }.getOrDefault(false)
+                        if (hasIme) {
+                            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                            delay(400L)
+                        }
+                    }
                     if (node != null) {
                         val nodeRect = android.graphics.Rect()
                         node.getBoundsInScreen(nodeRect)
