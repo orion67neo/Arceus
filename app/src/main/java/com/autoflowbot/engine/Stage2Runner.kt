@@ -1320,13 +1320,12 @@ object Stage2Runner {
         serviceProvider: () -> AccessibilityService?
     ) {
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
-        val sidebarMaxX = (w * 0.34).toInt()
-        val sidebarMinX = (w * 0.08).toInt()
+        val sidebarMaxX = (w * 0.20).toInt()
+        val sidebarMinX = (w * 0.02).toInt()
         val safeMaxY = (h * 0.85).toInt() // Tránh chạm nhầm thanh tài khoản 'pl*******' dưới cùng
         var tappedOtherToExpand = false
         val sidebarAnchorLabels = setOf(
-            "home", "macro", "auto play", "join", "priority", "main",
-            "status", "stats", "account", "lobby", "webhook", "misc", "other"
+            "macro", "auto play", "join", "priority", "lobby", "webhook", "misc", "other", "home"
         )
 
         FloatingLogOverlayManager.moveToRightSide(true)
@@ -1389,15 +1388,15 @@ object Stage2Runner {
                     }
                 }
 
-                // Tự động định vị X của thanh menu trái BigFroot theo nhãn sidebar thực tế để vuốt chính xác
+                // Tự động định vị X của thanh menu trái BigFroot theo nhãn sidebar ngoài cùng bên trái
                 val sidebarLabelX = lines.mapNotNull { line ->
                     val cleaned = stripLeadingIconArtifact(line.normalized)
                     if (cleaned in sidebarAnchorLabels) {
                         val (lx, _) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
                         if (lx in sidebarMinX..sidebarMaxX) lx else null
                     } else null
-                }.firstOrNull()
-                val swipeX = sidebarLabelX ?: (w * 0.22).toInt()
+                }.minOrNull()
+                val swipeX = sidebarLabelX ?: (w * 0.09).toInt()
                 val startY = (h * 0.72).toInt()
                 val endY = (h * 0.26).toInt()
                 BotRepository.logInfo("Kéo thanh công cụ bên trái tại x=$swipeX xuống tìm Settings (lần $swipeAttempt/10)...")
