@@ -200,7 +200,7 @@ object Stage3Runner {
         }
 
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
-        val colMinX = (w * 0.28).toInt()
+        val colMinX = (w * 0.17).toInt()
         val colMaxX = (w * 0.62).toInt()
         val configsSwipeX = (w * 0.44).toInt()
 
@@ -382,7 +382,7 @@ object Stage3Runner {
         serviceProvider: () -> AccessibilityService?
     ) {
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
-        val colMinX = (w * 0.28).toInt()
+        val colMinX = (w * 0.17).toInt()
         val colMaxX = (w * 0.62).toInt()
         val configsSwipeX = (w * 0.44).toInt()
 
@@ -466,7 +466,7 @@ object Stage3Runner {
         serviceProvider: () -> AccessibilityService?
     ) {
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
-        val colMinX = (w * 0.28).toInt()
+        val colMinX = (w * 0.17).toInt()
         val colMaxX = (w * 0.62).toInt()
 
         ensureConfigTopControlsVisible(context, serviceProvider)
@@ -555,7 +555,7 @@ object Stage3Runner {
         serviceProvider: () -> AccessibilityService?
     ) {
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
-        val colMinX = (w * 0.28).toInt()
+        val colMinX = (w * 0.17).toInt()
         val colMaxX = (w * 0.62).toInt()
         val leftBtnMaxX = (w * 0.48).toInt()
 
@@ -649,7 +649,7 @@ object Stage3Runner {
         serviceProvider: () -> AccessibilityService?
     ) {
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
-        val colMinX = (w * 0.28).toInt()
+        val colMinX = (w * 0.17).toInt()
         val colMaxX = (w * 0.62).toInt()
         val configsSwipeX = (w * 0.44).toInt()
 
