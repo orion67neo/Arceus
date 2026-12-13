@@ -236,7 +236,13 @@ object Stage2Runner {
         serviceProvider: () -> AccessibilityService?
     ) {
         val deadline = System.currentTimeMillis() + 25_000L
-        val portraitXCandidates = listOf(0.725, 0.70, 0.75)
+        val portraitCandidates = listOf(
+            0.64 to 0.103,
+            0.725 to 0.043,
+            0.64 to 0.085,
+            0.70 to 0.103,
+            0.75 to 0.043
+        )
         var attempt = 0
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
@@ -254,19 +260,22 @@ object Stage2Runner {
             val searchBtnInHeader = searchBtn?.let { node ->
                 val r = android.graphics.Rect()
                 node.getBoundsInScreen(r)
-                if (!r.isEmpty && r.centerY() < (h * 0.14f).toInt()) node else null
+                if (!r.isEmpty && r.centerY() < (h * 0.16f).toInt()) node else null
             }
             if (searchBtnInHeader != null) {
                 AccessibilityNodeExt.performNodeClick(s, searchBtnInHeader)
             } else {
                 // Vị trí kính lúp góc trên bên phải thanh header Roblox (cùng hàng ngang với logo ROBLOX)
                 val robloxHeader = linesNow.firstOrNull {
-                    it.normalized.contains("roblox") && it.bounds.centerY() < (h * 0.15f).toInt()
+                    it.normalized.contains("roblox") && it.bounds.centerY() < (h * 0.18f).toInt()
                 }
-                val xPct = if (w > h) 0.78 else portraitXCandidates[(attempt - 1) % portraitXCandidates.size]
+                val (xPct, yPctDefault) = if (w > h) {
+                    0.78 to 0.065
+                } else {
+                    portraitCandidates[(attempt - 1) % portraitCandidates.size]
+                }
                 val tx = (w * xPct).toInt()
-                val ty = robloxHeader?.bounds?.centerY()
-                    ?: (h * (if (w > h) 0.065 else 0.043)).toInt()
+                val ty = robloxHeader?.bounds?.centerY() ?: (h * yPctDefault).toInt()
                 BotRepository.logInfo("Chạm kính lúp tìm kiếm ($tx, $ty) lần $attempt...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             }
