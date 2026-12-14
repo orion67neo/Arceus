@@ -504,19 +504,20 @@ object Stage2Runner {
         context: Context,
         serviceProvider: () -> AccessibilityService?
     ) {
-        val detailsPattern = "Maturity|Description|Notify|active"
-        val deadline = System.currentTimeMillis() + 25_000L
+        val detailsPattern = "Maturity|Description|Notify|active|SUMMON"
+        val deadline = System.currentTimeMillis() + 35_000L
         var attempt = 0
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             attempt++
             val s = requireService(serviceProvider)
-            if (verifyAnyPresent(s, detailsPattern)) {
+            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            val hasPlayBtn = bmp?.let { ScreenVisionHelper.findBluePlayButton(it) != null } == true
+            if (hasPlayBtn || verifyAnyPresent(s, detailsPattern)) {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
                 BotRepository.logSuccess("Đã vào trang chi tiết game Anime Adventures.")
                 return
             }
-
-            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
             if (bmp != null && !bmp.isRecycled) bmp.recycle()
@@ -594,9 +595,12 @@ object Stage2Runner {
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             }
 
-            val waitEnd = System.currentTimeMillis() + 3000L
+            val waitEnd = System.currentTimeMillis() + 3500L
             while (coroutineContext.isActive && System.currentTimeMillis() < waitEnd) {
-                if (verifyAnyPresent(s, detailsPattern)) {
+                val (checkBmp, _) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+                val playFound = checkBmp?.let { ScreenVisionHelper.findBluePlayButton(it) != null } == true
+                if (checkBmp != null && !checkBmp.isRecycled) checkBmp.recycle()
+                if (playFound || verifyAnyPresent(s, detailsPattern)) {
                     BotRepository.logSuccess("Đã mở trang chi tiết game Anime Adventures.")
                     return
                 }
