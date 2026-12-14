@@ -985,6 +985,21 @@ object Stage2Runner {
             while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
                 attempt++
                 val s = requireService(serviceProvider)
+                val preRoots = AccessibilityNodeExt.collectSearchRoots(s)
+                val translateCancel = AccessibilityNodeExt.findNodeByTextOptions(preRoots, "Cancel|Hủy")
+                    ?.takeIf { AccessibilityNodeExt.findNodeByTextOptions(preRoots, "Using Google Translate") != null }
+                if (translateCancel != null) {
+                    AccessibilityNodeExt.performNodeClick(s, translateCancel)
+                    delay(400L)
+                }
+                val hasImeBeforeScan = runCatching {
+                    s.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                }.getOrDefault(false)
+                if (hasImeBeforeScan) {
+                    s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                    delay(450L)
+                }
+
                 val (bmp, currentLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
                 val bmpW = bmp?.width ?: 0
                 val bmpH = bmp?.height ?: 0
@@ -1019,9 +1034,9 @@ object Stage2Runner {
                     (w * 0.42f).toInt()
                 }
                 val editorY = if (scaledGreen != null) {
-                    (scaledGreen.second - (h * 0.21f).toInt()).coerceIn((h * 0.28f).toInt(), (h * 0.54f).toInt())
+                    (scaledGreen.second - (h * 0.21f).toInt()).coerceIn((h * 0.22f).toInt(), (h * 0.40f).toInt())
                 } else {
-                    (h * 0.46f).toInt()
+                    (h * 0.28f).toInt()
                 }
 
                 // BẮT BUỘC click vào bên trong ô nhập code trước tiên
