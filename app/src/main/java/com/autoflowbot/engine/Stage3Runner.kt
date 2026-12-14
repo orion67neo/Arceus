@@ -62,6 +62,12 @@ object Stage3Runner {
         FloatingLogOverlayManager.moveToRightSide(true)
         delay(450L)
 
+        // Kiểm tra chắc chắn đang ở màn hình ngang trong game (không chạy nhầm trên màn hình Home dọc)
+        val (initW, initH) = AccessibilityNodeExt.realScreenSize(context)
+        if (initW <= initH) {
+            throw IllegalStateException("Chưa vào trong game (màn hình đang ở chế độ dọc ${initW}x${initH}), dừng Chặng 3 để tránh thao tác nhầm!")
+        }
+
         try {
             ensureSettingsConfigsVisible(context, serviceProvider)
 

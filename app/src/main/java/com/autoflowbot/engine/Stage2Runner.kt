@@ -1195,6 +1195,15 @@ object Stage2Runner {
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             attempt++
             val s = requireService(serviceProvider)
+            val imeOpen = runCatching {
+                s.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            }.getOrDefault(false)
+            if (imeOpen) {
+                BotRepository.logInfo("Đang ẩn bàn phím trước khi bấm nút Execute xanh lá...")
+                s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                delay(650L)
+                continue
+            }
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
