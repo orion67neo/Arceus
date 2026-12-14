@@ -714,6 +714,26 @@ object BotEngine {
         )
     }
 
+    private fun isRobloxWebHomeLoggedIn(service: AccessibilityService): Boolean {
+        val roots = AccessibilityNodeExt.collectSearchRoots(service)
+        val hasChrome = roots.any { it.packageName?.toString()?.contains("chrome", ignoreCase = true) == true }
+        if (!hasChrome) return false
+
+        val hasLoginPrompt = AccessibilityNodeExt.findNodeByTextOptions(
+            roots = roots,
+            pattern = "Tiếp tục trong trình duyệt|Continue in browser|Đăng nhập|Log In|Log in|Sign Up|Đăng ký",
+            exactOnly = true
+        ) != null
+        if (hasLoginPrompt) return false
+
+        val hasSettingsNav = AccessibilityNodeExt.findNodeByViewIdOptions(roots, "navbar-settings|nav-settings") != null
+        if (hasSettingsNav) return true
+
+        val hasHome = AccessibilityNodeExt.findNodeByTextOptions(roots, "Home|Trang chủ", exactOnly = true) != null
+        val hasNavItem = AccessibilityNodeExt.findNodeByTextOptions(roots, "Create|Tạo|Robux|Friends|Bạn bè", exactOnly = true) != null
+        return hasHome && hasNavItem
+    }
+
     private suspend fun executeSteps(
         context: Context,
         serviceProvider: () -> AccessibilityService?,
@@ -722,7 +742,9 @@ object BotEngine {
         config: BotConfig
     ) {
         val total = steps.size
-        steps.forEachIndexed { idx, step ->
+        var idx = 0
+        while (idx < steps.size) {
+            val step = steps[idx]
             coroutineContext.ensureActive()
             val stepNum = idx + 1
             val desc = describeStep(step)
@@ -740,9 +762,39 @@ object BotEngine {
             val service = serviceProvider()
                 ?: throw IllegalStateException("Mất kết nối AccessibilityService tại bước $stepNum")
 
+            if (step is BotStep.ClickText &&
+                step.text.contains("Continue in browser", ignoreCase = true) &&
+                isRobloxWebHomeLoggedIn(service)
+            ) {
+                val settingsIdx = steps.indexOfFirst { s ->
+                    s is BotStep.ClickText &&
+                        (s.targetId?.contains("navbar-settings", ignoreCase = true) == true ||
+                            s.text.contains("Settings", ignoreCase = true))
+                }
+                if (settingsIdx > idx) {
+                    BotRepository.logInfo("Chrome đã đăng nhập Roblox sẵn -> bỏ qua bước đăng nhập web, chuyển thẳng tới bước ${settingsIdx + 1}/$total.")
+                    idx = settingsIdx
+                    continue
+                }
+            }
+
             val ok = executeSingleStep(context, service, step, config)
             if (ok) {
                 BotRepository.logSuccess("[$stepNum/$total] Hoàn thành: $desc")
+            } else if (step is BotStep.ClickText &&
+                step.text.contains("Continue in browser", ignoreCase = true) &&
+                isRobloxWebHomeLoggedIn(service)
+            ) {
+                val settingsIdx = steps.indexOfFirst { s ->
+                    s is BotStep.ClickText &&
+                        (s.targetId?.contains("navbar-settings", ignoreCase = true) == true ||
+                            s.text.contains("Settings", ignoreCase = true))
+                }
+                if (settingsIdx > idx) {
+                    BotRepository.logInfo("Chrome đã đăng nhập Roblox sẵn -> bỏ qua bước đăng nhập web, chuyển thẳng tới bước ${settingsIdx + 1}/$total.")
+                    idx = settingsIdx
+                    continue
+                }
             } else {
                 val isCritical = (step is BotStep.ClickText && step.required) ||
                     step is BotStep.InputText ||
@@ -757,6 +809,7 @@ object BotEngine {
             if (idx < steps.lastIndex && step !is BotStep.Wait && defaultDelayMs > 0) {
                 delay(defaultDelayMs)
             }
+            idx++
         }
     }
 
