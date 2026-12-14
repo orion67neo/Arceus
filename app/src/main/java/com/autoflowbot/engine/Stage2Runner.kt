@@ -1297,10 +1297,12 @@ object Stage2Runner {
         context: Context,
         serviceProvider: () -> AccessibilityService?
     ) {
-        val deadline = System.currentTimeMillis() + 180_000L // Tối đa 3 phút vì script có thể tải hơi lâu
+        val startMs = System.currentTimeMillis()
+        val deadline = startMs + 180_000L // Tối đa 3 phút vì script có thể tải hơi lâu
         var pollCount = 0
         var pillFirstSeenAt = 0L
         var lastPillTapAt = 0L
+        var retriedNeoExecute = false
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             pollCount++
@@ -1360,6 +1362,21 @@ object Stage2Runner {
                         }
                     } else {
                         pillFirstSeenAt = 0L
+                        if (!retriedNeoExecute && matched.isEmpty() && System.currentTimeMillis() - startMs >= 45_000L) {
+                            retriedNeoExecute = true
+                            BotRepository.logWarn("Chưa thấy BigFroot sau 45s, tự mở lại NEO để chạy lại script BFLoader...")
+                            runCatching {
+                                findAndClickArceusHorseIcon(context, serviceProvider)
+                                openScriptEditorTab(context, serviceProvider)
+                                inputScriptIntoNeoEditor(context, serviceProvider)
+                                clickGreenExecuteTriangle(context, serviceProvider)
+                                clickExecuteConfirm(context, serviceProvider)
+                                closeNeoPanel(context, serviceProvider)
+                            }.onFailure { err ->
+                                BotRepository.logWarn("Thử chạy lại script NEO không thành công: ${err.message}")
+                            }
+                            continue
+                        }
                     }
                 }
             }
@@ -1509,7 +1526,7 @@ object Stage2Runner {
             // Quét nút X đỏ xung quanh góc trên phải tiêu đề "Don't Miss Out!" nếu có bitmap
             var redXPoint: Pair<Int, Int>? = null
             if (bmp != null && !bmp.isRecycled && bmpW > 0 && bmpH > 0) {
-                val redRect = ScreenVisionHelper.findRedCloseX(bmp)
+                val redRect = ScreenVisionHelper.findRedCloseButton(bmp)
                 if (redRect != null) {
                     val (rx, ry) = scalePoint(redRect.centerX(), redRect.centerY(), bmpW, bmpH, w, h)
                     if (rx >= scaledLeft && ry in (scaledTop - (h * 0.14).toInt())..(scaledBottom + (h * 0.06).toInt())) {

@@ -5,11 +5,11 @@ package com.autoflowbot.config
  * Chỉnh sửa các hằng số tại đây trước khi build APK để cài sang máy mới chạy ngay.
  */
 object DefaultConfig {
-    const val DEFAULT_CONFIG_VERSION: Int = 81
+    const val DEFAULT_CONFIG_VERSION: Int = 82
 
-    const val DEFAULT_TELEGRAM_BOT_TOKEN: String = ""
+    const val DEFAULT_TELEGRAM_BOT_TOKEN: String = "9210026790:AAHshORdvP-u2yUC874TILzb-gtySHglf-Y"
 
-    const val DEFAULT_TELEGRAM_CHAT_ID: String = ""
+    const val DEFAULT_TELEGRAM_CHAT_ID: String = "7393955366"
 
     const val DEFAULT_DISCORD_WEBHOOK_URL: String =
         "https://discord.com/api/webhooks/1045997054486401024/2Nn8cYrcVFDCf1JOngZ6oEwN00ONFyiuS1XMPfjm0NzmUzodqwg8N-S-YdF8d3SI4K-7"
