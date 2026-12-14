@@ -428,7 +428,7 @@ object Stage3Runner {
             }
 
             val (tx, ty) = scalePoint(importLine.bounds.centerX(), importLine.bounds.centerY(), bmpW, bmpH, w, h)
-            if (ty > (h * 0.85).toInt()) {
+            if (ty > (h * 0.94).toInt()) {
                 BotRepository.logInfo("Nút 'Import code' sát mép dưới ($ty), cuộn chậm lên để lộ rõ...")
                 AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.72).toInt(), configsSwipeX, (h * 0.52).toInt(), 650L)
                 delay(1200L)
