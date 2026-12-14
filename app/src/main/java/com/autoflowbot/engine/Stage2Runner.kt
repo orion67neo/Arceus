@@ -688,8 +688,11 @@ object Stage2Runner {
         val waitLeaveEnd = System.currentTimeMillis() + 5000L
         while (coroutineContext.isActive && System.currentTimeMillis() < waitLeaveEnd) {
             delay(600L)
-            val afterLines = ScreenOcrHelper.scanScreenLines(service)
-            val stillOnDetails = ScreenOcrHelper.findTextRectInLines(afterLines, detailsPattern) != null
+            val (bmp, afterLines) = ScreenOcrHelper.scanScreenBitmapAndLines(service)
+            val hasBluePlay = bmp?.let { ScreenVisionHelper.findBluePlayButton(it) != null } == true
+            if (bmp != null && !bmp.isRecycled) bmp.recycle()
+            if (afterLines.isEmpty() && !hasBluePlay) continue
+            val stillOnDetails = hasBluePlay || ScreenOcrHelper.findTextRectInLines(afterLines, detailsPattern) != null
             if (!stillOnDetails) {
                 BotRepository.logSuccess("Đã bấm nút Play, game đang bắt đầu tải...")
                 return true
