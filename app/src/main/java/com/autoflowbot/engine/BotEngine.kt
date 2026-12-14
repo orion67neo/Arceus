@@ -1000,7 +1000,9 @@ object BotEngine {
                     .replace("{{password}}", config.accountPassword)
                     .replace("{{quick_code}}", savedQuickCode)
                 val deadline = System.currentTimeMillis() + step.timeoutMs
+                var attempt = 0
                 while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+                    attempt++
                     val roots = AccessibilityNodeExt.collectSearchRoots(service)
                     val node = AccessibilityNodeExt.findEditableNode(
                         roots = roots,
@@ -1008,10 +1010,73 @@ object BotEngine {
                         hint = step.hint,
                         index = step.index
                     )
-                    if (node != null && AccessibilityNodeExt.performInputText(node, resolvedText)) {
-                        return true
+                    if (node != null) {
+                        val nodeRect = android.graphics.Rect()
+                        node.getBoundsInScreen(nodeRect)
+                        if (!nodeRect.isEmpty && nodeRect.centerX() >= 0 && nodeRect.centerY() >= 0) {
+                            AccessibilityNodeExt.dispatchTap(service, nodeRect.centerX(), nodeRect.centerY())
+                            delay(250L)
+                        }
+                        val freshNode = AccessibilityNodeExt.findEditableNode(
+                            roots = AccessibilityNodeExt.collectSearchRoots(service),
+                            targetId = step.targetId,
+                            hint = step.hint,
+                            index = step.index
+                        ) ?: node
+                        val setOk = AccessibilityNodeExt.performInputText(freshNode, resolvedText)
+                        delay(450L)
+
+                        val verifyNode = AccessibilityNodeExt.findEditableNode(
+                            roots = AccessibilityNodeExt.collectSearchRoots(service),
+                            targetId = step.targetId,
+                            hint = step.hint,
+                            index = step.index
+                        )
+                        val verifyText = verifyNode?.text?.toString()?.trim().orEmpty()
+                        val isConfirmed = if (step.value.contains("{{quick_code}}")) {
+                            verifyText.equals(resolvedText, ignoreCase = true) ||
+                                verifyText.contains(resolvedText, ignoreCase = true)
+                        } else {
+                            setOk && verifyText.isNotEmpty() &&
+                                !verifyText.equals("Enter code", ignoreCase = true) &&
+                                !verifyText.equals("Nhập mã", ignoreCase = true)
+                        }
+                        if (isConfirmed) {
+                            if (step.value.contains("{{quick_code}}")) {
+                                val hasIme = runCatching {
+                                    service.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                                }.getOrDefault(false)
+                                if (hasIme) {
+                                    service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                                    delay(350L)
+                                }
+                            }
+                            BotRepository.logSuccess("Đã điền và xác nhận nội dung vào ô nhập (lần $attempt).")
+                            return true
+                        }
+
+                        // Fallback dán qua Clipboard nếu ACTION_SET_TEXT chưa ăn trên WebView
+                        runCatching {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("input_text", resolvedText))
+                        }
+                        verifyNode?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                        verifyNode?.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                        delay(450L)
+                        val afterPasteNode = AccessibilityNodeExt.findEditableNode(
+                            roots = AccessibilityNodeExt.collectSearchRoots(service),
+                            targetId = step.targetId,
+                            hint = step.hint,
+                            index = step.index
+                        )
+                        val afterPasteText = afterPasteNode?.text?.toString()?.trim().orEmpty()
+                        if (afterPasteText.contains(resolvedText, ignoreCase = true)) {
+                            BotRepository.logSuccess("Đã dán xác nhận nội dung qua Clipboard (lần $attempt).")
+                            return true
+                        }
+                        BotRepository.logWarn("Ô nhập chưa nhận '$resolvedText' (hiện tại: '$afterPasteText'), thử lại...")
                     }
-                    delay(300L)
+                    delay(350L)
                 }
                 false
             }
