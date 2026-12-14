@@ -799,6 +799,14 @@ object BotEngine {
                 }
             }
 
+            if (step is BotStep.ClickText &&
+                step.value.contains("Log In", ignoreCase = true) &&
+                isRobloxAppLoggedIn(service)
+            ) {
+                BotRepository.logSuccess("App Roblox đã đăng nhập sẵn -> hoàn tất Chặng 1, chuyển sang Chặng 2.")
+                return
+            }
+
             val ok = executeSingleStep(context, service, step, config)
             if (ok) {
                 BotRepository.logSuccess("[$stepNum/$total] Hoàn thành: $desc")
