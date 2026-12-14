@@ -1366,9 +1366,9 @@ object Stage2Runner {
                             retriedNeoExecute = true
                             BotRepository.logWarn("Chưa thấy BigFroot sau 45s, tự mở lại NEO để chạy lại script BFLoader...")
                             runCatching {
-                                findAndClickArceusHorseIcon(context, serviceProvider)
+                                findAndOpenArceusPanel(context, serviceProvider)
                                 openScriptEditorTab(context, serviceProvider)
-                                inputScriptIntoNeoEditor(context, serviceProvider)
+                                inputLoaderScript(context, serviceProvider)
                                 clickGreenExecuteTriangle(context, serviceProvider)
                                 clickExecuteConfirm(context, serviceProvider)
                                 closeNeoPanel(context, serviceProvider)
