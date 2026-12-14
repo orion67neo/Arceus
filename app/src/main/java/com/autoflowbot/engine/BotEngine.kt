@@ -1,6 +1,7 @@
 package com.autoflowbot.engine
 
 import android.accessibilityservice.AccessibilityService
+import android.view.accessibility.AccessibilityNodeInfo
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
