@@ -110,7 +110,7 @@ object BotEngine {
                 BotRepository.logError("Lỗi thực thi: $msg")
                 com.autoflowbot.data.TelegramNotifier.sendErrorAlert(
                     errorMessage = msg,
-                    accountName = config.accountUsername,
+                    accountName = (configOverride ?: BotRepository.config.value).accountUsername,
                     stepDescription = BotRepository.runtimeState.value.currentStepDescription
                 )
             } finally {
@@ -193,7 +193,7 @@ object BotEngine {
             BotRepository.logError("Chưa kết nối được BotAccessibilityService. Hãy kiểm tra lại quyền Trợ năng.")
             com.autoflowbot.data.TelegramNotifier.sendErrorAlert(
                 errorMessage = "Chưa kết nối được BotAccessibilityService.",
-                accountName = config.accountUsername
+                accountName = (configOverride ?: BotRepository.config.value).accountUsername
             )
             return
         }
