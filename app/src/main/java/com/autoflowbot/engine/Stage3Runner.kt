@@ -699,6 +699,34 @@ object Stage3Runner {
             if (hasConfigName && hasSetAutoload) return
             if (reopenBigFrootIfMinimized(context, s, lines, bmpW, bmpH)) continue
 
+            val configsHeader = findLineInRegion(
+                lines = lines,
+                pattern = "Configs",
+                minX = colMinX,
+                maxX = colMaxX,
+                bmpW = bmpW,
+                bmpH = bmpH,
+                screenW = w,
+                screenH = h
+            )
+            val hasMenuSection = findLineInRegion(
+                lines = lines,
+                pattern = "Menu",
+                minX = colMinX,
+                maxX = colMaxX,
+                bmpW = bmpW,
+                bmpH = bmpH,
+                screenW = w,
+                screenH = h
+            ) != null
+            if (configsHeader != null && hasMenuSection && !hasConfigName && !hasSetAutoload) {
+                val (cx, cy) = scalePoint(configsHeader.bounds.centerX(), configsHeader.bounds.centerY(), bmpW, bmpH, w, h)
+                BotRepository.logInfo("Mục 'Configs' đang thu gọn, bấm mở rộng tại ($cx, $cy)...")
+                AccessibilityNodeExt.dispatchTap(s, cx, cy)
+                delay(800L)
+                continue
+            }
+
             BotRepository.logInfo("Cuộn cột Configs lên đầu để thấy 'config name' & 'Load' (lần $scrollAttempt)...")
             // Vuốt từ trên xuống dưới ở cột giữa -> kéo phần đầu Configs trở lại khung nhìn
             AccessibilityNodeExt.dispatchSwipe(s, configsSwipeX, (h * 0.30).toInt(), configsSwipeX, (h * 0.74).toInt(), 420L)
