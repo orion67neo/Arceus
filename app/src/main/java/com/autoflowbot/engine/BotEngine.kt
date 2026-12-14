@@ -108,6 +108,11 @@ object BotEngine {
                     currentStepDescription = "Lỗi: $msg"
                 )
                 BotRepository.logError("Lỗi thực thi: $msg")
+                com.autoflowbot.data.TelegramNotifier.sendErrorAlert(
+                    errorMessage = msg,
+                    accountName = config.accountUsername,
+                    stepDescription = BotRepository.runtimeState.value.currentStepDescription
+                )
             } finally {
                 pauseRequested = false
                 isPaused = false
@@ -186,6 +191,10 @@ object BotEngine {
                 currentStepDescription = "Chưa kết nối AccessibilityService"
             )
             BotRepository.logError("Chưa kết nối được BotAccessibilityService. Hãy kiểm tra lại quyền Trợ năng.")
+            com.autoflowbot.data.TelegramNotifier.sendErrorAlert(
+                errorMessage = "Chưa kết nối được BotAccessibilityService.",
+                accountName = config.accountUsername
+            )
             return
         }
 
