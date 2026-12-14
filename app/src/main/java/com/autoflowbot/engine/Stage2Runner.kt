@@ -804,11 +804,13 @@ object Stage2Runner {
     ) {
         // Không dùng chữ 'NEO' đứng một mình để tránh nhận nhầm tên người chơi trong lobby (ví dụ orion67neo)
         val neoPanelPattern = "Arceus Hub|Best Scripts|Gravity|Keyless|Files|Search scripts|Script n"
-        val deadline = System.currentTimeMillis() + 35_000L
-        var triedDefaultSpot = false
+        val deadline = System.currentTimeMillis() + 50_000L
+        var defaultSpotAttempts = 0
+        var scanAttempt = 0
         var clickCount = 0
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            scanAttempt++
             val s = requireService(serviceProvider)
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
@@ -821,14 +823,14 @@ object Stage2Runner {
                 return
             }
 
-            // 1. Thử bấm trước vào vị trí mặc định quen thuộc của logo con ngựa (74.5%, 74.5%)
-            if (!triedDefaultSpot) {
-                triedDefaultSpot = true
+            // 1. Thử bấm vào vị trí mặc định quen thuộc của logo con ngựa (74.5%, 74.5%) ở lần đầu và mỗi 3 lần quét nếu chưa thấy
+            if (defaultSpotAttempts < 4 && (scanAttempt == 1 || scanAttempt % 3 == 0)) {
+                defaultSpotAttempts++
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
                 val (w, h) = AccessibilityNodeExt.realScreenSize(context)
                 val defX = (w * 0.745).toInt()
                 val defY = (h * 0.745).toInt()
-                BotRepository.logInfo("Thử bấm vị trí mặc định logo con ngựa ($defX, $defY)...")
+                BotRepository.logInfo("Thử bấm vị trí mặc định logo con ngựa ($defX, $defY) lần $defaultSpotAttempts...")
                 AccessibilityNodeExt.dispatchTap(s, defX, defY)
 
                 val verifyDefaultEnd = System.currentTimeMillis() + 3500L
@@ -840,7 +842,7 @@ object Stage2Runner {
                     }
                     delay(500L)
                 }
-                BotRepository.logInfo("Vị trí mặc định chưa mở được NEO, chuyển sang quét toàn màn hình tìm logo con ngựa...")
+                BotRepository.logInfo("Vị trí mặc định chưa mở được NEO, tiếp tục quét tìm logo con ngựa...")
                 continue
             }
 
