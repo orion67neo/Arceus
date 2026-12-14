@@ -735,24 +735,22 @@ object BotEngine {
         return hasHome && hasNavItem
     }
 
-    private fun isRobloxAppLoggedIn(service: AccessibilityService): Boolean {
+    private suspend fun isRobloxAppLoggedIn(service: AccessibilityService): Boolean {
         if (AccessibilityNodeExt.getActivePackageName(service) != "com.roblox.client") return false
         val roots = AccessibilityNodeExt.collectSearchRoots(service).filter {
             it.packageName?.toString() == "com.roblox.client"
         }
-        val hasLoginPrompt = AccessibilityNodeExt.findNodeByTextOptions(
-            roots = roots,
-            pattern = "Đăng nhập|Log In|Log in|Sign In|Sign in|Sign Up|Đăng ký|Quick Login|Đăng nhập nhanh",
-            exactOnly = true
-        ) != null
-        if (hasLoginPrompt) return false
-
-        val hasLobbyText = AccessibilityNodeExt.findNodeByTextOptions(
-            roots = roots,
-            pattern = "Home|Charts|Avatar|Chat|Recommended For You|Add friends|Add Friends",
-            exactOnly = true
-        ) != null
-        return hasLobbyText
+        val loginPattern = "Đăng nhập|Log In|Log in|Sign In|Sign in|Sign Up|Đăng ký|Quick Login|Đăng nhập nhanh"
+        if (AccessibilityNodeExt.findNodeByTextOptions(roots = roots, pattern = loginPattern, exactOnly = true) != null) {
+            return false
+        }
+        val lines = ScreenOcrHelper.scanScreenLines(service)
+        if (ScreenOcrHelper.findTextRectInLines(lines, loginPattern) != null) {
+            return false
+        }
+        val lobbyPattern = "Charts|Avatar|Recommended For You|Add friends|Add Friends"
+        return AccessibilityNodeExt.findNodeByTextOptions(roots = roots, pattern = lobbyPattern, exactOnly = true) != null ||
+            ScreenOcrHelper.findTextRectInLines(lines, lobbyPattern) != null
     }
 
     private suspend fun executeSteps(
