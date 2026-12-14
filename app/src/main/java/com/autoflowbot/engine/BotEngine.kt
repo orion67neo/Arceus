@@ -17,6 +17,7 @@ import com.autoflowbot.model.BotConfig
 import com.autoflowbot.model.BotSchemaParser
 import com.autoflowbot.model.BotStatus
 import com.autoflowbot.model.BotStep
+import com.autoflowbot.service.FloatingLogOverlayManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -744,7 +745,10 @@ object BotEngine {
         if (AccessibilityNodeExt.findNodeByTextOptions(roots = roots, pattern = loginPattern, exactOnly = true) != null) {
             return false
         }
-        val lines = ScreenOcrHelper.scanScreenLines(service)
+        val overlay = FloatingLogOverlayManager.activeOverlayBounds
+        val lines = ScreenOcrHelper.scanScreenLines(service).filter { line ->
+            overlay == null || !overlay.contains(line.bounds.centerX(), line.bounds.centerY())
+        }
         if (ScreenOcrHelper.findTextRectInLines(lines, loginPattern) != null) {
             return false
         }
