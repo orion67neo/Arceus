@@ -936,6 +936,13 @@ object BotEngine {
                         }
                         BotRepository.logWarn("Đã bấm '${step.value}' nhưng chưa thấy '$expect', thử bấm lại...")
                     }
+                    if (expect?.contains("Đăng nhập nhanh", ignoreCase = true) == true &&
+                        pollCount % 5 == 0
+                    ) {
+                        BotRepository.logWarn("Không bấm được Login / chưa vào màn Đăng nhập nhanh sau $pollCount lần, tắt tab Roblox và mở lại...")
+                        reopenAppFresh(service, context, "com.roblox.client")
+                        continue
+                    }
                     delay(350L)
                 }
                 false
@@ -1028,6 +1035,11 @@ object BotEngine {
                     ApkInstallerHelper.launchTargetApp(context, step.packageName)
             }
 
+            is BotStep.CloseApp -> {
+                closeAppProcess(service, context, step.packageName)
+                true
+            }
+
             is BotStep.OpenUrl -> {
                 ApkInstallerHelper.openUrlInPackage(service, step.url, step.packageName) ||
                     ApkInstallerHelper.openUrlInPackage(context, step.url, step.packageName)
@@ -1111,6 +1123,20 @@ object BotEngine {
                             return true
                         }
                         delay(450L)
+                    }
+
+                    if (attempt % 5 == 0 && attempt < maxAttempts) {
+                        BotRepository.logWarn("Chưa lấy được mã Quick Sign-In sau $attempt lần, tắt tab Roblox và mở lại để thử lại...")
+                        reopenAppFresh(service, context, "com.roblox.client")
+                        val retryRoots = AccessibilityNodeExt.collectSearchRoots(service)
+                        val loginBtn = AccessibilityNodeExt.findNodeByTextOptions(retryRoots, "Đăng nhập|Log In|Sign In")
+                        if (loginBtn != null) {
+                            AccessibilityNodeExt.performNodeClick(service, loginBtn)
+                        } else {
+                            val (sw, sh) = AccessibilityNodeExt.realScreenSize(context)
+                            AccessibilityNodeExt.dispatchTap(service, (sw * 0.5).toInt(), (sh * 0.865).toInt())
+                        }
+                        delay(1500L)
                     }
                 }
                 BotRepository.logWarn("Không đọc được mã Quick Sign-In sau $maxAttempts lần thử bấm.")
@@ -1198,9 +1224,8 @@ object BotEngine {
         }
 
         suspend fun resetAndReopenRobloxWeb() {
-            BotRepository.logWarn("Phát hiện trang Roblox account recovery! Đang tắt hết web và mở lại roblox.com/vi...")
-            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-            delay(600L)
+            BotRepository.logWarn("Đang tắt tab Chrome và mở lại roblox.com/vi...")
+            closeAppProcess(service, service.applicationContext, "com.android.chrome")
             val freshIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.roblox.com/vi")).apply {
                 setPackage("com.android.chrome")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -1346,8 +1371,8 @@ object BotEngine {
                 }
             }
 
-            // Chờ tối đa 12s để theo dõi phản hồi sau khi bấm Đăng nhập
-            val checkDeadline = System.currentTimeMillis() + 12_000L
+            // Chờ tối đa 15s để theo dõi phản hồi sau khi bấm Đăng nhập
+            val checkDeadline = System.currentTimeMillis() + 15_000L
             while (coroutineContext.isActive && System.currentTimeMillis() < checkDeadline) {
                 val checkRoots = AccessibilityNodeExt.collectSearchRoots(service)
                 if (isOnAccountRecovery(checkRoots)) {
@@ -1389,7 +1414,12 @@ object BotEngine {
             }
 
             BotRepository.logWarn("Web vẫn còn màn hình đăng nhập (lần $attempt), thử đăng nhập lại...")
-            delay(1500L)
+            if (attempt % 5 == 0 && attempt < maxAttempts) {
+                BotRepository.logWarn("Đăng nhập web chưa thành công sau $attempt lần, tắt tab Chrome và mở lại...")
+                resetAndReopenRobloxWeb()
+            } else {
+                delay(1500L)
+            }
         }
 
         BotRepository.logError("Đăng nhập web thất bại sau $maxAttempts lần thử.")
@@ -1407,8 +1437,43 @@ object BotEngine {
         is BotStep.Back -> "Bấm Back hệ thống"
         is BotStep.Home -> "Về màn hình Home"
         is BotStep.LaunchApp -> "Mở app '${step.packageName}'"
+        is BotStep.CloseApp -> "Tắt app '${step.packageName}'"
         is BotStep.OpenUrl -> "Mở link '${step.url}'"
         is BotStep.ReadQuickCode -> "Đọc mã Quick Sign-In (Tùy chọn 2)"
         is BotStep.EnsureWebLogin -> "Đăng nhập web (tối đa ${step.maxAttempts} lần)"
+    }
+
+    private suspend fun closeAppProcess(
+        service: AccessibilityService,
+        context: Context,
+        packageName: String
+    ) {
+        if (packageName.isBlank()) return
+        BotRepository.logInfo("Đang tắt tab/tiến trình '$packageName'...")
+        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        delay(500L)
+        runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            am?.killBackgroundProcesses(packageName)
+        }
+        delay(500L)
+    }
+
+    private suspend fun reopenAppFresh(
+        service: AccessibilityService,
+        context: Context,
+        packageName: String
+    ) {
+        closeAppProcess(service, context, packageName)
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+        if (launchIntent != null) {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            runCatching { service.startActivity(launchIntent) }.onFailure {
+                runCatching { context.startActivity(launchIntent) }
+            }
+        } else {
+            ApkInstallerHelper.launchTargetApp(service, packageName)
+        }
+        delay(2500L)
     }
 }

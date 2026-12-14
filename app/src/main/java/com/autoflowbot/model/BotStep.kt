@@ -110,6 +110,10 @@ sealed interface BotStep {
         override val actionName: String = "launch_app"
     }
 
+    data class CloseApp(val packageName: String) : BotStep {
+        override val actionName: String = "close_app"
+    }
+
     data class OpenUrl(
         val url: String,
         val packageName: String? = null
@@ -255,6 +259,12 @@ object BotSchemaParser {
                 BotStep.LaunchApp(pkg)
             }
 
+            "close_app" -> {
+                val pkg = dto.value?.trim().orEmpty()
+                require(pkg.isNotEmpty()) { "Bước #$stepNumber (close_app): thiếu 'value' (package name)" }
+                BotStep.CloseApp(pkg)
+            }
+
             "open_url" -> {
                 val url = dto.value?.trim().orEmpty()
                 require(url.isNotEmpty()) { "Bước #$stepNumber (open_url): thiếu 'value' (URL)" }
@@ -273,7 +283,7 @@ object BotSchemaParser {
             }
 
             else -> throw IllegalArgumentException(
-                "Bước #$stepNumber: action '${dto.action}' không hợp lệ. Hỗ trợ: wait, wait_text, click_text, click_id, input_text, swipe, click_coord, back, home, launch_app, open_url, read_quick_code, ensure_web_login"
+                "Bước #$stepNumber: action '${dto.action}' không hợp lệ. Hỗ trợ: wait, wait_text, click_text, click_id, input_text, swipe, click_coord, back, home, launch_app, close_app, open_url, read_quick_code, ensure_web_login"
             )
         }
     }
