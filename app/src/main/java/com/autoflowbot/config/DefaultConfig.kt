@@ -5,7 +5,7 @@ package com.autoflowbot.config
  * Chỉnh sửa các hằng số tại đây trước khi build APK để cài sang máy mới chạy ngay.
  */
 object DefaultConfig {
-    const val DEFAULT_CONFIG_VERSION: Int = 77
+    const val DEFAULT_CONFIG_VERSION: Int = 78
 
     const val DEFAULT_TELEGRAM_BOT_TOKEN: String = ""
 

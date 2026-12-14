@@ -992,12 +992,21 @@ object Stage2Runner {
                     AccessibilityNodeExt.performNodeClick(s, translateCancel)
                     delay(400L)
                 }
-                val hasImeBeforeScan = runCatching {
-                    s.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-                }.getOrDefault(false)
-                if (hasImeBeforeScan) {
-                    s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                val existingGlEdit = AccessibilityNodeExt.findNodeByViewId(preRoots, "com.roblox.client:id/gl_edit_text")
+                if (existingGlEdit != null) {
+                    BotRepository.logInfo("Phát hiện ô nhập hệ thống gl_edit_text đang mở sẵn, điền trực tiếp đoạn mã...")
+                    AccessibilityNodeExt.performInputText(existingGlEdit, BF_LOADER_SCRIPT)
                     delay(450L)
+                    s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                    delay(650L)
+                } else {
+                    val hasImeBeforeScan = runCatching {
+                        s.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                    }.getOrDefault(false)
+                    if (hasImeBeforeScan) {
+                        s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                        delay(450L)
+                    }
                 }
 
                 val (bmp, currentLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
@@ -1042,15 +1051,22 @@ object Stage2Runner {
                 // BẮT BUỘC click vào bên trong ô nhập code trước tiên
                 BotRepository.logInfo("Click vào khung nhập code NEO ($editorX, $editorY) lần $attempt...")
                 AccessibilityNodeExt.dispatchTap(s, editorX, editorY)
-                delay(650L)
 
-                val roots = AccessibilityNodeExt.collectSearchRoots(s)
-                val editNode = AccessibilityNodeExt.findEditableNode(roots, targetId = null, hint = null, index = 0)
-                    ?.takeIf { node ->
-                        val hint = node.hintText?.toString().orEmpty()
-                        val r = android.graphics.Rect().also { node.getBoundsInScreen(it) }
-                        !hint.contains("search", ignoreCase = true) && !r.isEmpty && r.centerX() <= editorMaxX
-                    }
+                // Đợi tối đa 1.5s cho gl_edit_text hoặc EditText hệ thống bật lên
+                var editNode: AccessibilityNodeInfo? = null
+                val editDeadline = System.currentTimeMillis() + 1500L
+                while (coroutineContext.isActive && System.currentTimeMillis() < editDeadline) {
+                    delay(250L)
+                    val roots = AccessibilityNodeExt.collectSearchRoots(s)
+                    editNode = AccessibilityNodeExt.findNodeByViewId(roots, "com.roblox.client:id/gl_edit_text")
+                        ?: AccessibilityNodeExt.findEditableNode(roots, targetId = null, hint = null, index = 0)
+                            ?.takeIf { node ->
+                                val hint = node.hintText?.toString().orEmpty()
+                                val r = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+                                !hint.contains("search", ignoreCase = true) && !r.isEmpty && r.centerX() <= editorMaxX
+                            }
+                    if (editNode != null) break
+                }
                 if (editNode != null) {
                     BotRepository.logInfo("Đã mở ô nhập hệ thống, đang điền trực tiếp đoạn mã...")
                     AccessibilityNodeExt.performInputText(editNode, BF_LOADER_SCRIPT)
