@@ -726,7 +726,8 @@ object BotEngine {
         ) != null
         if (hasLoginPrompt) return false
 
-        val hasSettingsNav = AccessibilityNodeExt.findNodeByViewIdOptions(roots, "navbar-settings|nav-settings") != null
+        val hasSettingsNav = (AccessibilityNodeExt.findNodeByViewId(roots, "navbar-settings")
+            ?: AccessibilityNodeExt.findNodeByViewId(roots, "nav-settings")) != null
         if (hasSettingsNav) return true
 
         val hasHome = AccessibilityNodeExt.findNodeByTextOptions(roots, "Home|Trang chủ", exactOnly = true) != null
