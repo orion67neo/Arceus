@@ -133,12 +133,26 @@ object Stage3Runner {
                 delay(700L)
             }
             delay(800L)
+            val hasIme = runCatching {
+                s.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            }.getOrDefault(false)
+            if (hasIme) {
+                s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                delay(450L)
+            }
         }
 
         // Kiểm tra xem mục Settings/Configs đã mở sẵn chưa; nếu đang thu gọn BigFroot hoặc ở tab khác thì tự mở Settings
         for (attempt in 1..6) {
             coroutineContext.ensureActive()
             val s = requireService(serviceProvider)
+            val hasIme = runCatching {
+                s.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            }.getOrDefault(false)
+            if (hasIme) {
+                s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                delay(450L)
+            }
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
@@ -207,6 +221,13 @@ object Stage3Runner {
         for (attempt in 1..6) {
             coroutineContext.ensureActive()
             val s = requireService(serviceProvider)
+            val hasIme = runCatching {
+                s.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            }.getOrDefault(false)
+            if (hasIme) {
+                s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                delay(450L)
+            }
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
@@ -333,6 +354,13 @@ object Stage3Runner {
                 AccessibilityNodeExt.dispatchTap(s, (w * 0.34).toInt(), (h * 0.125).toInt())
             }
             delay(800L)
+            val hasIme = runCatching {
+                s.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            }.getOrDefault(false)
+            if (hasIme) {
+                s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                delay(450L)
+            }
 
             val (vBmp, afterLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val vW = vBmp?.width ?: 0
@@ -390,6 +418,13 @@ object Stage3Runner {
         for (attempt in 1..6) {
             coroutineContext.ensureActive()
             val s = requireService(serviceProvider)
+            val hasIme = runCatching {
+                s.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            }.getOrDefault(false)
+            if (hasIme) {
+                s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                delay(450L)
+            }
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
@@ -526,6 +561,13 @@ object Stage3Runner {
             BotRepository.logInfo("Dưới 'config name' chưa thấy 'event', chạm mở danh sách ($dropdownX, $dropdownY) (lần $attempt)...")
             AccessibilityNodeExt.dispatchTap(s, dropdownX, dropdownY)
             delay(800L)
+            val hasIme = runCatching {
+                s.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            }.getOrDefault(false)
+            if (hasIme) {
+                s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                delay(450L)
+            }
 
             val (dBmp, dLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val dW = dBmp?.width ?: 0
