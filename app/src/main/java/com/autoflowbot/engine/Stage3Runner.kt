@@ -201,8 +201,9 @@ object Stage3Runner {
 
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
         val colMinX = (w * 0.17).toInt()
-        val colMaxX = (w * 0.62).toInt()
-        val configsSwipeX = (w * 0.44).toInt()
+        val colMaxX = (w * 0.44).toInt()
+        val configsSwipeX = (w * 0.30).toInt()
+        FloatingLogOverlayManager.moveToRightSide(true)
 
         for (attempt in 1..6) {
             coroutineContext.ensureActive()
@@ -390,8 +391,9 @@ object Stage3Runner {
     ) {
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
         val colMinX = (w * 0.17).toInt()
-        val colMaxX = (w * 0.62).toInt()
-        val configsSwipeX = (w * 0.44).toInt()
+        val colMaxX = (w * 0.44).toInt()
+        val configsSwipeX = (w * 0.30).toInt()
+        FloatingLogOverlayManager.moveToRightSide(true)
 
         var tapCount = 0
         for (attempt in 1..6) {
@@ -481,7 +483,7 @@ object Stage3Runner {
     ) {
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
         val colMinX = (w * 0.17).toInt()
-        val colMaxX = (w * 0.62).toInt()
+        val colMaxX = (w * 0.44).toInt()
 
         ensureConfigTopControlsVisible(context, serviceProvider)
 
@@ -570,8 +572,8 @@ object Stage3Runner {
     ) {
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
         val colMinX = (w * 0.17).toInt()
-        val colMaxX = (w * 0.62).toInt()
-        val leftBtnMaxX = (w * 0.48).toInt()
+        val colMaxX = (w * 0.44).toInt()
+        val leftBtnMaxX = (w * 0.32).toInt()
 
         ensureConfigTopControlsVisible(context, serviceProvider)
 
@@ -664,8 +666,9 @@ object Stage3Runner {
     ) {
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
         val colMinX = (w * 0.17).toInt()
-        val colMaxX = (w * 0.62).toInt()
-        val configsSwipeX = (w * 0.44).toInt()
+        val colMaxX = (w * 0.44).toInt()
+        val configsSwipeX = (w * 0.30).toInt()
+        FloatingLogOverlayManager.moveToRightSide(true)
 
         for (scrollAttempt in 1..4) {
             coroutineContext.ensureActive()
