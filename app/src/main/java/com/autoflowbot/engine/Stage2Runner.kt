@@ -219,7 +219,24 @@ object Stage2Runner {
                 delay(1000L)
                 return
             }
-            val lines = ScreenOcrHelper.scanScreenLines(s)
+            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            val bluePlayOnScreen = if (System.currentTimeMillis() - startMs > 12_000L && bmp != null &&
+                ScreenOcrHelper.findTextRectInLines(lines, "Maturity|Gomu") != null
+            ) {
+                ScreenVisionHelper.findBluePlayButton(bmp)
+            } else null
+            val bmpW = bmp?.width ?: 0
+            val bmpH = bmp?.height ?: 0
+            if (bmp != null && !bmp.isRecycled) bmp.recycle()
+
+            if (bluePlayOnScreen != null && bmpW > 0 && bmpH > 0) {
+                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+                val (tx, ty) = scalePoint(bluePlayOnScreen.centerX(), bluePlayOnScreen.centerY(), bmpW, bmpH, w, h)
+                BotRepository.logWarn("Vẫn còn ở trang chi tiết game, bấm lại nút Play xanh dương ($tx, $ty)...")
+                AccessibilityNodeExt.dispatchTap(s, tx, ty)
+                delay(2000L)
+                continue
+            }
             if (ScreenOcrHelper.findTextRectInLines(lines, lobbyPattern) != null) {
                 BotRepository.logSuccess("OCR xác nhận đã vào sảnh chính Roblox.")
                 delay(1000L)
@@ -700,17 +717,27 @@ object Stage2Runner {
         service: AccessibilityService,
         detailsPattern: String
     ): Boolean {
-        val waitLeaveEnd = System.currentTimeMillis() + 5000L
+        val waitLeaveEnd = System.currentTimeMillis() + 6000L
+        var leftCount = 0
         while (coroutineContext.isActive && System.currentTimeMillis() < waitLeaveEnd) {
-            delay(600L)
+            delay(650L)
             val (bmp, afterLines) = ScreenOcrHelper.scanScreenBitmapAndLines(service)
             val hasBluePlay = bmp?.let { ScreenVisionHelper.findBluePlayButton(it) != null } == true
             if (bmp != null && !bmp.isRecycled) bmp.recycle()
-            if (afterLines.isEmpty() && !hasBluePlay) continue
+            if (afterLines.isEmpty() && !hasBluePlay) {
+                leftCount = 0
+                continue
+            }
             val stillOnDetails = hasBluePlay || ScreenOcrHelper.findTextRectInLines(afterLines, detailsPattern) != null
             if (!stillOnDetails) {
-                BotRepository.logSuccess("Đã bấm nút Play, game đang bắt đầu tải...")
-                return true
+                val joiningVisible = ScreenOcrHelper.findTextRectInLines(afterLines, "Joining|Loading|Đang tham gia") != null
+                leftCount++
+                if (joiningVisible || leftCount >= 2) {
+                    BotRepository.logSuccess("Đã bấm nút Play, game đang bắt đầu tải...")
+                    return true
+                }
+            } else {
+                leftCount = 0
             }
         }
         return false
@@ -744,7 +771,24 @@ object Stage2Runner {
                 offRobloxSinceMs = 0L
             }
 
-            val lines = ScreenOcrHelper.scanScreenLines(s)
+            val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+            val bluePlayOnScreen = if (System.currentTimeMillis() - startMs > 12_000L && bmp != null &&
+                ScreenOcrHelper.findTextRectInLines(lines, "Maturity|Gomu") != null
+            ) {
+                ScreenVisionHelper.findBluePlayButton(bmp)
+            } else null
+            val bmpW = bmp?.width ?: 0
+            val bmpH = bmp?.height ?: 0
+            if (bmp != null && !bmp.isRecycled) bmp.recycle()
+
+            if (bluePlayOnScreen != null && bmpW > 0 && bmpH > 0) {
+                val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+                val (tx, ty) = scalePoint(bluePlayOnScreen.centerX(), bluePlayOnScreen.centerY(), bmpW, bmpH, w, h)
+                BotRepository.logWarn("Vẫn còn ở trang chi tiết game, bấm lại nút Play xanh dương ($tx, $ty)...")
+                AccessibilityNodeExt.dispatchTap(s, tx, ty)
+                delay(2000L)
+                continue
+            }
 
             // Nếu Roblox báo Disconnected / Error Code -> restart ngay, không đợi hết 15 phút
             if (ScreenOcrHelper.findTextRectInLines(lines, disconnectPattern) != null) {
@@ -1504,10 +1548,10 @@ object Stage2Runner {
     ): Boolean {
         val (w, h) = AccessibilityNodeExt.realScreenSize(context)
 
-        // 1. Bảng HOLIDAY CALENDAR -> bấm nút 'Claim' để nhận thưởng và đóng bảng
+        // 1. Bảng HOLIDAY CALENDAR / DAILY LOGIN REWARDS -> bấm nút 'Claim' để nhận thưởng và đóng bảng
         val isHolidayCalendar = ScreenOcrHelper.findTextRectInLines(
             lines,
-            "Holiday Calendar|Next Rewards"
+            "Holiday Calendar|Next Rewards|Daily Login Rewards|Login Rewards"
         ) != null
         if (isHolidayCalendar) {
             val claimLine = lines.firstOrNull { line ->
