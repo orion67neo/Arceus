@@ -735,6 +735,26 @@ object BotEngine {
         return hasHome && hasNavItem
     }
 
+    private fun isRobloxAppLoggedIn(service: AccessibilityService): Boolean {
+        if (AccessibilityNodeExt.getActivePackageName(service) != "com.roblox.client") return false
+        val roots = AccessibilityNodeExt.collectSearchRoots(service).filter {
+            it.packageName?.toString() == "com.roblox.client"
+        }
+        val hasLoginPrompt = AccessibilityNodeExt.findNodeByTextOptions(
+            roots = roots,
+            pattern = "Đăng nhập|Log In|Log in|Sign In|Sign in|Sign Up|Đăng ký|Quick Login|Đăng nhập nhanh",
+            exactOnly = true
+        ) != null
+        if (hasLoginPrompt) return false
+
+        val hasLobbyText = AccessibilityNodeExt.findNodeByTextOptions(
+            roots = roots,
+            pattern = "Home|Charts|Avatar|Chat|Recommended For You|Add friends|Add Friends",
+            exactOnly = true
+        ) != null
+        return hasLobbyText
+    }
+
     private suspend fun executeSteps(
         context: Context,
         serviceProvider: () -> AccessibilityService?,
@@ -796,6 +816,12 @@ object BotEngine {
                     idx = settingsIdx
                     continue
                 }
+            } else if (step is BotStep.ClickText &&
+                step.value.contains("Log In", ignoreCase = true) &&
+                isRobloxAppLoggedIn(service)
+            ) {
+                BotRepository.logSuccess("App Roblox đã đăng nhập sẵn -> hoàn tất Chặng 1, chuyển sang Chặng 2.")
+                return
             } else {
                 val isCritical = (step is BotStep.ClickText && step.required) ||
                     step is BotStep.InputText ||
