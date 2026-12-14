@@ -303,13 +303,24 @@ object Stage3Runner {
             val roots = AccessibilityNodeExt.collectSearchRoots(s)
             val editNode = AccessibilityNodeExt.findEditableNode(roots, targetId = null, hint = null, index = 0)
             if (editNode != null) {
+                if (!editNode.text.isNullOrEmpty()) {
+                    val clearArgs = android.os.Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                    }
+                    editNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clearArgs)
+                    delay(150L)
+                }
                 val setOk = AccessibilityNodeExt.performInputText(editNode, configJson)
                 BotRepository.logInfo("Điền config (${configJson.length} ký tự) vào ô nhập: setOk=$setOk")
                 if (!setOk) {
                     editNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                     editNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)
                 }
-                delay(500L)
+                delay(350L)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    editNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                }
+                delay(450L)
             } else {
                 BotRepository.logWarn("Không thấy EditText hệ thống khi chạm ô paste config, thử lại...")
             }
@@ -470,9 +481,12 @@ object Stage3Runner {
             if (lastToastSnippet.isNotBlank()) {
                 BotRepository.logWarn("Toast BigFroot: $lastToastSnippet")
             }
-            BotRepository.logWarn("Chưa thấy toast 'saved as event' sau khi bấm Import code (lần bấm $tapCount), tiếp tục kiểm tra dưới config name...")
-            // Dù toast tắt quá nhanh giữa 2 lần chụp, vẫn có thể đã import xong -> bước 4 sẽ xác nhận/chọn lại
-            if (tapCount >= 2) return
+            BotRepository.logWarn("Chưa thấy toast 'saved as event' sau khi bấm Import code (lần bấm $tapCount)...")
+            if (tapCount < 3) {
+                BotRepository.logInfo("Bấm lại 'Import code' thêm lần nữa để chắc chắn đã nhận lệnh...")
+                continue
+            }
+            return
         }
         throw IllegalStateException("Không bấm được nút 'Import code'.")
     }
