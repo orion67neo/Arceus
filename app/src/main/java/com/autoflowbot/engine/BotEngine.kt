@@ -747,7 +747,13 @@ object BotEngine {
         }
         val overlay = FloatingLogOverlayManager.activeOverlayBounds
         val lines = ScreenOcrHelper.scanScreenLines(service).filter { line ->
-            overlay == null || !overlay.contains(line.bounds.centerX(), line.bounds.centerY())
+            val inOverlay = overlay != null && overlay.contains(line.bounds.centerX(), line.bounds.centerY())
+            val isBotText = line.normalized.contains("buoc ") ||
+                line.normalized.contains("bước ") ||
+                line.normalized.contains("tam dung") ||
+                line.normalized.contains("tạm dừng") ||
+                line.normalized.contains("dang nhap|log in")
+            !inOverlay && !isBotText
         }
         if (ScreenOcrHelper.findTextRectInLines(lines, loginPattern) != null) {
             return false
@@ -803,10 +809,25 @@ object BotEngine {
 
             if (step is BotStep.ClickText &&
                 step.value.contains("Log In", ignoreCase = true) &&
-                isRobloxAppLoggedIn(service)
+                step.value.contains("Sign In", ignoreCase = true)
             ) {
-                BotRepository.logSuccess("App Roblox đã đăng nhập sẵn -> hoàn tất Chặng 1, chuyển sang Chặng 2.")
-                return
+                val readyDeadline = System.currentTimeMillis() + 15_000L
+                while (coroutineContext.isActive && System.currentTimeMillis() < readyDeadline) {
+                    if (isRobloxAppLoggedIn(service)) {
+                        BotRepository.logSuccess("App Roblox đã đăng nhập sẵn -> hoàn tất Chặng 1, chuyển sang Chặng 2.")
+                        return
+                    }
+                    if (AccessibilityNodeExt.getActivePackageName(service) == "com.roblox.client") {
+                        val overlay = FloatingLogOverlayManager.activeOverlayBounds
+                        val lines = ScreenOcrHelper.scanScreenLines(service).filter { line ->
+                            overlay == null || !overlay.contains(line.bounds.centerX(), line.bounds.centerY())
+                        }
+                        if (ScreenOcrHelper.findTextRectInLines(lines, "Đăng nhập|Log In|Sign In|Sign Up|Quick Login") != null) {
+                            break
+                        }
+                    }
+                    delay(800L)
+                }
             }
 
             val ok = executeSingleStep(context, service, step, config)
