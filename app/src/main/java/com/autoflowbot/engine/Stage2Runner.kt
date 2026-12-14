@@ -390,6 +390,10 @@ object Stage2Runner {
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
+            if (dismissGameLobbyPopupsIfPresent(context, s, bmp, lines, bmpW, bmpH)) {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                continue
+            }
             if (bmp != null && !bmp.isRecycled) bmp.recycle()
             val exactSugRegex = Regex("^(?:\\S{1,2}\\s+)?anime adventures$")
             val exactSuggestion = lines
@@ -830,6 +834,11 @@ object Stage2Runner {
                 return
             }
 
+            if (dismissGameLobbyPopupsIfPresent(context, s, bmp, lines, bmpW, bmpH)) {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                continue
+            }
+
             // 1. Thử bấm vào vị trí mặc định quen thuộc của logo con ngựa (74.5%, 74.5%) ở lần đầu và mỗi 3 lần quét nếu chưa thấy
             if (defaultSpotAttempts < 4 && (scanAttempt == 1 || scanAttempt % 3 == 0)) {
                 defaultSpotAttempts++
@@ -1183,6 +1192,10 @@ object Stage2Runner {
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
+            if (dismissGameLobbyPopupsIfPresent(context, s, bmp, lines, bmpW, bmpH)) {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                continue
+            }
             if (bmp != null && !bmp.isRecycled) bmp.recycle()
             val (w, h) = AccessibilityNodeExt.realScreenSize(context)
 
@@ -1295,6 +1308,10 @@ object Stage2Runner {
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
+            if (dismissGameLobbyPopupsIfPresent(context, s, bmp, lines, bmpW, bmpH)) {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                continue
+            }
             if (bmp != null && !bmp.isRecycled) bmp.recycle()
 
             val matched = bigFrootKeywords.filter { kw ->
@@ -1447,6 +1464,71 @@ object Stage2Runner {
         } finally {
             FloatingLogOverlayManager.moveToRightSide(false)
         }
+    }
+
+    private suspend fun dismissGameLobbyPopupsIfPresent(
+        context: Context,
+        service: AccessibilityService,
+        bmp: android.graphics.Bitmap?,
+        lines: List<ScreenOcrHelper.OcrLine>,
+        bmpW: Int,
+        bmpH: Int
+    ): Boolean {
+        val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+
+        // 1. Bảng HOLIDAY CALENDAR -> bấm nút 'Claim' để nhận thưởng và đóng bảng
+        val isHolidayCalendar = ScreenOcrHelper.findTextRectInLines(
+            lines,
+            "Holiday Calendar|Next Rewards"
+        ) != null
+        if (isHolidayCalendar) {
+            val claimLine = lines.firstOrNull { line ->
+                val norm = line.normalized.trim()
+                norm == "claim" || norm.startsWith("claim ") || norm.endsWith(" claim")
+            }
+            val (cx, cy) = if (claimLine != null) {
+                scalePoint(claimLine.bounds.centerX(), claimLine.bounds.centerY(), bmpW, bmpH, w, h)
+            } else {
+                (w * 0.50).toInt() to (h * 0.89).toInt()
+            }
+            BotRepository.logInfo("Phát hiện bảng Holiday Calendar, bấm 'Claim' ($cx, $cy) để tắt...")
+            AccessibilityNodeExt.dispatchTap(service, cx, cy)
+            delay(850L)
+            return true
+        }
+
+        // 2. Bảng "Don't Miss Out!" (Tournament) -> tuyệt đối không bấm Accept, bấm nút X đỏ góc trên phải bảng
+        val dontMissLine = ScreenOcrHelper.findTextRectInLines(
+            lines,
+            "Don't Miss Out|Dont Miss Out|played this week"
+        )
+        if (dontMissLine != null) {
+            val (scaledRight, scaledTop) = scalePoint(dontMissLine.right, dontMissLine.top, bmpW, bmpH, w, h)
+            val (scaledLeft, scaledBottom) = scalePoint(dontMissLine.left, dontMissLine.bottom, bmpW, bmpH, w, h)
+
+            // Quét nút X đỏ xung quanh góc trên phải tiêu đề "Don't Miss Out!" nếu có bitmap
+            var redXPoint: Pair<Int, Int>? = null
+            if (bmp != null && !bmp.isRecycled && bmpW > 0 && bmpH > 0) {
+                val redRect = ScreenVisionHelper.findRedCloseX(bmp)
+                if (redRect != null) {
+                    val (rx, ry) = scalePoint(redRect.centerX(), redRect.centerY(), bmpW, bmpH, w, h)
+                    if (rx >= scaledLeft && ry in (scaledTop - (h * 0.14).toInt())..(scaledBottom + (h * 0.06).toInt())) {
+                        redXPoint = rx to ry
+                    }
+                }
+            }
+
+            val (tx, ty) = redXPoint ?: (
+                (scaledRight + (w * 0.035)).toInt().coerceAtMost(w - 14) to
+                    (scaledTop - (h * 0.015)).toInt().coerceAtLeast(14)
+                )
+            BotRepository.logInfo("Phát hiện bảng 'Don't Miss Out!', bấm nút X ($tx, $ty) để tắt...")
+            AccessibilityNodeExt.dispatchTap(service, tx, ty)
+            delay(800L)
+            return true
+        }
+
+        return false
     }
 
     /**
