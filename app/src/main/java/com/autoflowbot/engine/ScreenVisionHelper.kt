@@ -179,11 +179,11 @@ object ScreenVisionHelper {
         val h = bitmap.height
         val overlay = FloatingLogOverlayManager.currentOverlayRectOnScreen()
 
-        // Nút tam giác xanh lá nằm trong cửa sổ NEO (loại trừ thanh menu bên phải x > 90% như Quests/Guild/Profile/Areas)
-        val xStart = (w * 0.30f).toInt()
-        val xEnd = (w * 0.90f).toInt()
-        val yStart = (h * 0.45f).toInt()
-        val yEnd = (h * 0.95f).toInt()
+        // Nút tam giác xanh lá nằm ở góc dưới phải khung editor NEO (~55.8%w, 67%h), tránh icon Files (857, 610) và UI game
+        val xStart = (w * 0.48f).toInt()
+        val xEnd = (w * 0.64f).toInt()
+        val yStart = (h * 0.54f).toInt()
+        val yEnd = (h * 0.78f).toInt()
         val colStep = 2
         val numCols = ((xEnd - xStart) / colStep) + 1
         val colCounts = IntArray(numCols)

@@ -1362,7 +1362,7 @@ object Stage2Runner {
         serviceProvider: () -> AccessibilityService?
     ) {
         val startMs = System.currentTimeMillis()
-        val deadline = startMs + 180_000L // Tối đa 3 phút vì script có thể tải hơi lâu
+        val deadline = startMs + 240_000L // Tối đa 4 phút vì script có thể tải hơi lâu
         var pollCount = 0
         var pillFirstSeenAt = 0L
         var lastPillTapAt = 0L
