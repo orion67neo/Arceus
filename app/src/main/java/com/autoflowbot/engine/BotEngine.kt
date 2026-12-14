@@ -764,13 +764,13 @@ object BotEngine {
                 ?: throw IllegalStateException("Mất kết nối AccessibilityService tại bước $stepNum")
 
             if (step is BotStep.ClickText &&
-                step.text.contains("Continue in browser", ignoreCase = true) &&
+                step.value.contains("Continue in browser", ignoreCase = true) &&
                 isRobloxWebHomeLoggedIn(service)
             ) {
                 val settingsIdx = steps.indexOfFirst { s ->
                     s is BotStep.ClickText &&
                         (s.targetId?.contains("navbar-settings", ignoreCase = true) == true ||
-                            s.text.contains("Settings", ignoreCase = true))
+                            s.value.contains("Settings", ignoreCase = true))
                 }
                 if (settingsIdx > idx) {
                     BotRepository.logInfo("Chrome đã đăng nhập Roblox sẵn -> bỏ qua bước đăng nhập web, chuyển thẳng tới bước ${settingsIdx + 1}/$total.")
@@ -783,13 +783,13 @@ object BotEngine {
             if (ok) {
                 BotRepository.logSuccess("[$stepNum/$total] Hoàn thành: $desc")
             } else if (step is BotStep.ClickText &&
-                step.text.contains("Continue in browser", ignoreCase = true) &&
+                step.value.contains("Continue in browser", ignoreCase = true) &&
                 isRobloxWebHomeLoggedIn(service)
             ) {
                 val settingsIdx = steps.indexOfFirst { s ->
                     s is BotStep.ClickText &&
                         (s.targetId?.contains("navbar-settings", ignoreCase = true) == true ||
-                            s.text.contains("Settings", ignoreCase = true))
+                            s.value.contains("Settings", ignoreCase = true))
                 }
                 if (settingsIdx > idx) {
                     BotRepository.logInfo("Chrome đã đăng nhập Roblox sẵn -> bỏ qua bước đăng nhập web, chuyển thẳng tới bước ${settingsIdx + 1}/$total.")
