@@ -1487,7 +1487,7 @@ object Stage2Runner {
         context: Context,
         service: AccessibilityService,
         bmp: android.graphics.Bitmap?,
-        lines: List<ScreenOcrHelper.OcrLine>,
+        lines: List<OcrLineBox>,
         bmpW: Int,
         bmpH: Int
     ): Boolean {
