@@ -202,7 +202,18 @@ object Stage2Runner {
         var pressedBackCount = 0
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             val s = requireService(serviceProvider)
-            val roots = AccessibilityNodeExt.collectSearchRoots(s)
+            val activePkg = AccessibilityNodeExt.getActivePackageName(s)
+            if (activePkg != ROBLOX_PACKAGE) {
+                if (System.currentTimeMillis() - startMs > 5_000L) {
+                    ApkInstallerHelper.launchTargetApp(s, ROBLOX_PACKAGE) ||
+                        ApkInstallerHelper.launchTargetApp(context, ROBLOX_PACKAGE)
+                }
+                delay(600L)
+                continue
+            }
+            val roots = AccessibilityNodeExt.collectSearchRoots(s).filter {
+                it.packageName?.toString() == ROBLOX_PACKAGE
+            }
             if (AccessibilityNodeExt.findNodeByTextOptions(roots, lobbyPattern) != null) {
                 BotRepository.logSuccess("Đã vào được sảnh chính Roblox.")
                 delay(1000L)
