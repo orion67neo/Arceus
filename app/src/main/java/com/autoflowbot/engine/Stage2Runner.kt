@@ -1382,7 +1382,7 @@ object Stage2Runner {
             }
             val (w, h) = AccessibilityNodeExt.realScreenSize(context)
 
-            val confirmRect = ScreenOcrHelper.findTextRectInLines(lines, "Confirm|Xác nhận")
+            val confirmRect = ScreenOcrHelper.findTextRectInLines(lines, "Confirm|Xác nhận|onfirm|Confir")
             if (confirmRect != null) {
                 val (tx, ty) = scalePoint(confirmRect.centerX(), confirmRect.centerY(), bmpW, bmpH, w, h)
                 BotRepository.logInfo("OCR thấy 'Confirm' tại ($tx, $ty), đang bấm...")
@@ -1397,12 +1397,14 @@ object Stage2Runner {
             } else if (clickedConfirm && ScreenOcrHelper.findTextRectInLines(lines, "Execute Script") == null) {
                 BotRepository.logSuccess("Hộp thoại Confirm đã đóng sau khi bấm.")
                 return
-            } else if (System.currentTimeMillis() - startMs > 8000L) {
-                // Nếu nền mờ làm OCR bỏ sót chữ 'Confirm' nhưng vẫn thấy 'Execute Script', bấm vị trí nút Confirm phía dưới
+            } else if (System.currentTimeMillis() - startMs > 4000L) {
+                // Nếu nền mờ/PiP làm OCR bỏ sót chữ 'Confirm' nhưng vẫn thấy 'Execute Script', bấm đúng tọa độ nút Confirm ở dưới (~65.5%h)
                 val execRect = ScreenOcrHelper.findTextRectInLines(lines, "Execute Script|Execute")
                 if (execRect != null) {
                     val (ex, ey) = scalePoint(execRect.centerX(), execRect.bottom, bmpW, bmpH, w, h)
-                    val ty = (ey + (h * 0.16f).toInt()).coerceAtMost((h * 0.90f).toInt())
+                    val ty = (h * 0.655f).toInt()
+                        .coerceAtLeast(ey + (h * 0.28f).toInt())
+                        .coerceAtMost((h * 0.78f).toInt())
                     BotRepository.logInfo("Fallback bấm nút Confirm phía dưới 'Execute' ($ex, $ty)...")
                     AccessibilityNodeExt.dispatchTap(s, ex, ty)
                     clickedConfirm = true

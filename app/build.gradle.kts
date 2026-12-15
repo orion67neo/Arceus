@@ -13,8 +13,8 @@ android {
         applicationId = "com.autoflowbot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 106
-        versionName = "1.0.106"
+        versionCode = 107
+        versionName = "1.0.107"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
