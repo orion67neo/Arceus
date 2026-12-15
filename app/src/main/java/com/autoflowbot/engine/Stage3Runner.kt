@@ -11,6 +11,7 @@ import com.autoflowbot.data.DiscordWebhookClient
 import com.autoflowbot.installer.ApkInstallerHelper
 import com.autoflowbot.model.BotStatus
 import com.autoflowbot.service.FloatingLogOverlayManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -39,13 +40,15 @@ object Stage3Runner {
         serviceProvider: () -> AccessibilityService?,
         accountName: String,
         webhookUrl: String = DefaultConfig.DEFAULT_DISCORD_WEBHOOK_URL,
-        waitIfPaused: suspend (String) -> Unit
+        waitIfPaused: suspend (String) -> Unit,
+        onStepError: suspend (stepLabel: String, errorMsg: String) -> Unit = { _, err -> throw IllegalStateException(err) }
     ) {
         BotRepository.logInfo("=== BẮT ĐẦU CHẶNG 3: Import Config, Load & Discord Webhook ===")
 
-        if (!ScreenOcrHelper.isSupported()) {
-            throw IllegalStateException(
-                "Chưa bật quyền 'Đọc chữ màn hình (OCR)'! Hãy bấm nút bật OCR trong bảng quyền của AutoFlowBot rồi chạy lại."
+        while (!ScreenOcrHelper.isSupported() && coroutineContext.isActive) {
+            onStepError(
+                "Chặng 3 - Kiểm tra quyền OCR",
+                "Chưa bật quyền 'Đọc chữ màn hình (OCR)'! Hãy bấm nút bật OCR trong bảng quyền của AutoFlowBot rồi bấm Tiếp tục."
             )
         }
 
@@ -62,30 +65,44 @@ object Stage3Runner {
         FloatingLogOverlayManager.moveToRightSide(true)
         delay(450L)
 
-        // Kiểm tra chắc chắn đang ở màn hình ngang trong game (không chạy nhầm trên màn hình Home dọc)
-        val (initW, initH) = AccessibilityNodeExt.realScreenSize(context)
-        if (initW <= initH) {
-            throw IllegalStateException("Chưa vào trong game (màn hình đang ở chế độ dọc ${initW}x${initH}), dừng Chặng 3 để tránh thao tác nhầm!")
-        }
-
         try {
-            ensureSettingsConfigsVisible(context, serviceProvider)
+            while (coroutineContext.isActive) {
+                try {
+                    val (initW, initH) = AccessibilityNodeExt.realScreenSize(context)
+                    if (initW <= initH) {
+                        throw IllegalStateException("Chưa vào trong game (màn hình đang ở chế độ dọc ${initW}x${initH}), dừng Chặng 3 để tránh thao tác nhầm!")
+                    }
+                    ensureSettingsConfigsVisible(context, serviceProvider)
+                    break
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    onStepError(
+                        "Chặng 3 - Chuẩn bị màn hình Settings -> Configs",
+                        e.message ?: "Chưa sẵn sàng ở màn hình Settings -> Configs"
+                    )
+                }
+            }
 
             // 1. Dán config vào ô 'paste a config code...'
-            stageStep(1, "Tìm ô paste config và dán cấu hình 'event'", waitIfPaused)
-            pasteConfigCode(context, serviceProvider, configJson)
+            runStepWithManualRetry(1, "Tìm ô paste config và dán cấu hình 'event'", waitIfPaused, onStepError) {
+                pasteConfigCode(context, serviceProvider, configJson)
+            }
 
             // 2–3. Bấm Import code và kiểm tra thông báo hiện lên
-            stageStep(2, "Bấm Import code & đợi thông báo xác nhận", waitIfPaused)
-            clickImportAndVerifyToast(context, serviceProvider)
+            runStepWithManualRetry(2, "Bấm Import code & đợi thông báo xác nhận", waitIfPaused, onStepError) {
+                clickImportAndVerifyToast(context, serviceProvider)
+            }
 
             // 4. Kiểm tra dưới phần 'config name' có chữ 'event'
-            stageStep(4, "Kiểm tra mục 'event' dưới phần config name", waitIfPaused)
-            verifyEventConfigUnderConfigName(context, serviceProvider)
+            runStepWithManualRetry(4, "Kiểm tra mục 'event' dưới phần config name", waitIfPaused, onStepError) {
+                verifyEventConfigUnderConfigName(context, serviceProvider)
+            }
 
             // 5. Bấm 'Set autoload' và bấm 'Load'
-            stageStep(5, "Bấm Set autoload và bấm Load config 'event'", waitIfPaused)
-            clickSetAutoloadAndLoad(context, serviceProvider)
+            runStepWithManualRetry(5, "Bấm Set autoload và bấm Load config 'event'", waitIfPaused, onStepError) {
+                clickSetAutoloadAndLoad(context, serviceProvider)
+            }
         } finally {
             // Trả PiP về bên trái TRƯỚC khi quét 'Wave' / thanh 'P / i / FX'
             FloatingLogOverlayManager.moveToRightSide(false)
@@ -94,14 +111,37 @@ object Stage3Runner {
         delay(450L)
 
         // 6. Đợi game load đến khi thấy 'Wave <số>' hoặc UI góc trên phải (P / i / FX)
-        stageStep(6, "Đợi vào trận (hiện Wave hoặc thanh P/i/FX)", waitIfPaused)
-        waitForMatchLoaded(context, serviceProvider)
+        runStepWithManualRetry(6, "Đợi vào trận (hiện Wave hoặc thanh P/i/FX)", waitIfPaused, onStepError) {
+            waitForMatchLoaded(context, serviceProvider)
+        }
 
         // 7. Gửi thông báo thành công qua Discord Webhook
-        stageStep(7, "Gửi thông báo thành công qua Discord Webhook", waitIfPaused)
-        sendDiscordNotification(webhookUrl, accountName)
+        runStepWithManualRetry(7, "Gửi thông báo thành công qua Discord Webhook", waitIfPaused, onStepError) {
+            sendDiscordNotification(webhookUrl, accountName)
+        }
 
         BotRepository.logSuccess("=== HOÀN TẤT CHẶNG 3 (ĐÃ LOAD EVENT & GỬI DISCORD) ===")
+    }
+
+    private suspend fun runStepWithManualRetry(
+        stepNum: Int,
+        title: String,
+        waitIfPaused: suspend (String) -> Unit,
+        onStepError: suspend (String, String) -> Unit,
+        block: suspend () -> Unit
+    ) {
+        val label = "Chặng 3 - Bước $stepNum/7: $title"
+        while (coroutineContext.isActive) {
+            stageStep(stepNum, title, waitIfPaused)
+            try {
+                block()
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onStepError(label, e.message ?: "Lỗi không xác định ở $label")
+            }
+        }
     }
 
     private suspend fun stageStep(

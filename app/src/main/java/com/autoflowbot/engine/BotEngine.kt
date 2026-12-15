@@ -206,6 +206,40 @@ object BotEngine {
         BotRepository.logInfo("Đã tiếp tục chạy sau khi xác minh thủ công.")
     }
 
+    private suspend fun pauseOnStepFailure(
+        stepLabel: String,
+        errorMsg: String,
+        accountName: String = ""
+    ) {
+        coroutineContext.ensureActive()
+        isPaused = true
+        pauseRequested = false
+        val cleanErr = errorMsg.ifBlank { "Thao tác không thành công" }
+        BotRepository.updateRuntimeState(
+            isPaused = true,
+            pauseRequested = false,
+            status = BotStatus.PAUSED,
+            currentStepDescription = "Dừng tại '$stepLabel': ${cleanErr.take(120)} (sửa tay rồi bấm Tiếp tục)"
+        )
+        BotRepository.logWarn("[$stepLabel] Thất bại: $cleanErr — bot TẠM DỪNG ngay tại bước này và báo Telegram. Hãy sửa tay rồi bấm 'Tiếp tục' trên PiP để làm lại bước này.")
+        com.autoflowbot.data.TelegramNotifier.sendActionRequiredAlert(
+            message = "Thao tác thất bại: $cleanErr\nHãy sửa tay trên màn hình rồi bấm 'Tiếp tục' trên PiP để bot làm lại bước này.",
+            accountName = accountName,
+            stepDescription = stepLabel
+        )
+        while (coroutineContext.isActive && isPaused) {
+            delay(250L)
+        }
+        coroutineContext.ensureActive()
+        BotRepository.updateRuntimeState(
+            isPaused = false,
+            pauseRequested = false,
+            status = BotStatus.RUNNING_STEPS,
+            currentStepDescription = "Đang làm lại: $stepLabel"
+        )
+        BotRepository.logInfo("[$stepLabel] Đang thực hiện lại bước sau khi người dùng bấm Tiếp tục...")
+    }
+
     private suspend fun runPipeline(
         context: Context,
         serviceProvider: () -> AccessibilityService?,
@@ -244,7 +278,10 @@ object BotEngine {
                 context = context,
                 serviceProvider = serviceProvider,
                 accountName = activeConfig.accountUsername.trim(),
-                waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
+                waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) },
+                onStepError = { stepLabel, errMsg ->
+                    pauseOnStepFailure(stepLabel, errMsg, activeConfig.accountUsername.trim())
+                }
             )
             BotRepository.updateRuntimeState(
                 isRunning = false,
@@ -263,14 +300,20 @@ object BotEngine {
             Stage2Runner.run(
                 context = context,
                 serviceProvider = serviceProvider,
-                waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
+                waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) },
+                onStepError = { stepLabel, errMsg ->
+                    pauseOnStepFailure(stepLabel, errMsg, activeConfig.accountUsername.trim())
+                }
             )
             coroutineContext.ensureActive()
             Stage3Runner.run(
                 context = context,
                 serviceProvider = serviceProvider,
                 accountName = activeConfig.accountUsername.trim(),
-                waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
+                waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) },
+                onStepError = { stepLabel, errMsg ->
+                    pauseOnStepFailure(stepLabel, errMsg, activeConfig.accountUsername.trim())
+                }
             )
             BotRepository.updateRuntimeState(
                 isRunning = false,
@@ -480,7 +523,10 @@ object BotEngine {
         Stage2Runner.run(
             context = context,
             serviceProvider = serviceProvider,
-            waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
+            waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) },
+            onStepError = { stepLabel, errMsg ->
+                pauseOnStepFailure(stepLabel, errMsg, activeConfig.accountUsername.trim())
+            }
         )
 
         coroutineContext.ensureActive()
@@ -488,7 +534,10 @@ object BotEngine {
             context = context,
             serviceProvider = serviceProvider,
             accountName = activeConfig.accountUsername.trim(),
-            waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) }
+            waitIfPaused = { label -> waitIfPausedBeforeNextStep(label) },
+            onStepError = { stepLabel, errMsg ->
+                pauseOnStepFailure(stepLabel, errMsg, activeConfig.accountUsername.trim())
+            }
         )
 
         BotRepository.updateRuntimeState(
@@ -769,17 +818,25 @@ object BotEngine {
         serviceProvider: () -> AccessibilityService?,
         config: BotConfig
     ) {
-        val initialService = serviceProvider()
-            ?: throw IllegalStateException("Mất kết nối AccessibilityService khi kiểm tra đăng nhập Roblox.")
+        var initialService = serviceProvider()
+        while (initialService == null && coroutineContext.isActive) {
+            pauseOnStepFailure(
+                stepLabel = "Chặng 1 - Kiểm tra đăng nhập Roblox",
+                errorMsg = "Mất kết nối AccessibilityService khi kiểm tra đăng nhập Roblox.",
+                accountName = config.accountUsername.trim()
+            )
+            initialService = serviceProvider()
+        }
+        val readyInitialService = initialService ?: return
 
-        if (isRobloxAppLoggedIn(initialService)) {
+        if (isRobloxAppLoggedIn(readyInitialService)) {
             BotRepository.logSuccess("Đã xác nhận vào sảnh chính Roblox.")
             return
         }
 
         // Quay lại app Roblox và đợi lâu hơn (14s) để Roblox kịp load vào lobby sau khi bấm Confirm/OK
         BotRepository.logInfo("Quay lại app Roblox và đợi tải vào sảnh chính (tối đa 14s)...")
-        ApkInstallerHelper.launchTargetApp(initialService, "com.roblox.client") ||
+        ApkInstallerHelper.launchTargetApp(readyInitialService, "com.roblox.client") ||
             ApkInstallerHelper.launchTargetApp(context, "com.roblox.client")
 
         if (waitForRobloxLobbyOrDetectLogin(serviceProvider, 14_000L)) {
@@ -788,7 +845,9 @@ object BotEngine {
         }
 
         val maxRetries = 8
-        for (attempt in 1..maxRetries) {
+        while (coroutineContext.isActive) {
+            try {
+                for (attempt in 1..maxRetries) {
             coroutineContext.ensureActive()
             waitIfPausedBeforeNextStep("Kiểm tra & lấy lại mã Quick Sign-In (lần $attempt/$maxRetries)")
             coroutineContext.ensureActive()
@@ -931,9 +990,22 @@ object BotEngine {
                 BotRepository.logSuccess("Đã vào sảnh chính Roblox thành công ở lần thử $attempt!")
                 return
             }
+                }
+                pauseOnStepFailure(
+                    stepLabel = "Chặng 1 - Kiểm tra & nhập lại mã Quick Sign-In",
+                    errorMsg = "Đã thử lấy lại và nhập mã Quick Sign-In $maxRetries lần nhưng vẫn chưa vào được sảnh chính Roblox.",
+                    accountName = config.accountUsername.trim()
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pauseOnStepFailure(
+                    stepLabel = "Chặng 1 - Kiểm tra & nhập lại mã Quick Sign-In",
+                    errorMsg = e.message ?: "Lỗi khi kiểm tra Quick Sign-In",
+                    accountName = config.accountUsername.trim()
+                )
+            }
         }
-
-        throw IllegalStateException("Đã thử lấy lại và nhập mã Quick Sign-In $maxRetries lần nhưng vẫn chưa vào được sảnh chính Roblox.")
     }
 
     private fun isRobloxWebHomeLoggedIn(service: AccessibilityService): Boolean {
@@ -1009,80 +1081,115 @@ object BotEngine {
             )
             BotRepository.logInfo("[$stepNum/$total] Đang thực hiện: $desc")
 
-            val service = serviceProvider()
-                ?: throw IllegalStateException("Mất kết nối AccessibilityService tại bước $stepNum")
+            val stepLabel = "Chặng 1 - Bước $stepNum/$total: $desc"
+            var stepCompleted = false
+            var jumpToIdx: Int? = null
+            var stage1FinishedEarly = false
 
-            if (step is BotStep.ClickText &&
-                step.value.contains("Continue in browser", ignoreCase = true) &&
-                isRobloxWebHomeLoggedIn(service)
-            ) {
-                val settingsIdx = steps.indexOfFirst { s ->
-                    s is BotStep.ClickText &&
-                        (s.targetId?.contains("navbar-settings", ignoreCase = true) == true ||
-                            s.value.contains("Settings", ignoreCase = true))
-                }
-                if (settingsIdx > idx) {
-                    BotRepository.logInfo("Chrome đã đăng nhập Roblox sẵn -> bỏ qua bước đăng nhập web, chuyển thẳng tới bước ${settingsIdx + 1}/$total.")
-                    idx = settingsIdx
-                    continue
-                }
-            }
+            try {
+                val service = serviceProvider()
+                    ?: throw IllegalStateException("Mất kết nối AccessibilityService tại bước $stepNum")
 
-            if (step is BotStep.ClickText &&
-                step.value.contains("Log In", ignoreCase = true) &&
-                step.value.contains("Sign In", ignoreCase = true)
-            ) {
-                val readyDeadline = System.currentTimeMillis() + 15_000L
-                while (coroutineContext.isActive && System.currentTimeMillis() < readyDeadline) {
-                    if (isRobloxAppLoggedIn(service)) {
-                        BotRepository.logSuccess("App Roblox đã đăng nhập sẵn -> hoàn tất Chặng 1, chuyển sang Chặng 2.")
-                        return
+                if (step is BotStep.ClickText &&
+                    step.value.contains("Continue in browser", ignoreCase = true) &&
+                    isRobloxWebHomeLoggedIn(service)
+                ) {
+                    val settingsIdx = steps.indexOfFirst { s ->
+                        s is BotStep.ClickText &&
+                            (s.targetId?.contains("navbar-settings", ignoreCase = true) == true ||
+                                s.value.contains("Settings", ignoreCase = true))
                     }
-                    if (AccessibilityNodeExt.getActivePackageName(service) == "com.roblox.client") {
-                        val overlay = FloatingLogOverlayManager.activeOverlayBounds
-                        val lines = ScreenOcrHelper.scanScreenLines(service).filter { line ->
-                            overlay == null || !overlay.contains(line.bounds.centerX(), line.bounds.centerY())
-                        }
-                        if (ScreenOcrHelper.findTextRectInLines(lines, "Đăng nhập|Log In|Sign In|Sign Up|Quick Login") != null) {
+                    if (settingsIdx > idx) {
+                        BotRepository.logInfo("Chrome đã đăng nhập Roblox sẵn -> bỏ qua bước đăng nhập web, chuyển thẳng tới bước ${settingsIdx + 1}/$total.")
+                        jumpToIdx = settingsIdx
+                    }
+                }
+
+                if (jumpToIdx == null &&
+                    step is BotStep.ClickText &&
+                    step.value.contains("Log In", ignoreCase = true) &&
+                    step.value.contains("Sign In", ignoreCase = true)
+                ) {
+                    val readyDeadline = System.currentTimeMillis() + 15_000L
+                    while (coroutineContext.isActive && System.currentTimeMillis() < readyDeadline) {
+                        if (isRobloxAppLoggedIn(service)) {
+                            BotRepository.logSuccess("App Roblox đã đăng nhập sẵn -> hoàn tất Chặng 1, chuyển sang Chặng 2.")
+                            stage1FinishedEarly = true
                             break
                         }
+                        if (AccessibilityNodeExt.getActivePackageName(service) == "com.roblox.client") {
+                            val overlay = FloatingLogOverlayManager.activeOverlayBounds
+                            val lines = ScreenOcrHelper.scanScreenLines(service).filter { line ->
+                                overlay == null || !overlay.contains(line.bounds.centerX(), line.bounds.centerY())
+                            }
+                            if (ScreenOcrHelper.findTextRectInLines(lines, "Đăng nhập|Log In|Sign In|Sign Up|Quick Login") != null) {
+                                break
+                            }
+                        }
+                        delay(800L)
                     }
-                    delay(800L)
                 }
+
+                if (jumpToIdx == null && !stage1FinishedEarly) {
+                    val ok = executeSingleStep(context, service, step, config)
+                    if (ok) {
+                        BotRepository.logSuccess("[$stepNum/$total] Hoàn thành: $desc")
+                        stepCompleted = true
+                    } else if (step is BotStep.ClickText &&
+                        step.value.contains("Continue in browser", ignoreCase = true) &&
+                        isRobloxWebHomeLoggedIn(service)
+                    ) {
+                        val settingsIdx = steps.indexOfFirst { s ->
+                            s is BotStep.ClickText &&
+                                (s.targetId?.contains("navbar-settings", ignoreCase = true) == true ||
+                                    s.value.contains("Settings", ignoreCase = true))
+                        }
+                        if (settingsIdx > idx) {
+                            BotRepository.logInfo("Chrome đã đăng nhập Roblox sẵn -> bỏ qua bước đăng nhập web, chuyển thẳng tới bước ${settingsIdx + 1}/$total.")
+                            jumpToIdx = settingsIdx
+                        } else {
+                            stepCompleted = true
+                        }
+                    } else if (step is BotStep.ClickText &&
+                        step.value.contains("Log In", ignoreCase = true) &&
+                        isRobloxAppLoggedIn(service)
+                    ) {
+                        BotRepository.logSuccess("App Roblox đã đăng nhập sẵn -> hoàn tất Chặng 1, chuyển sang Chặng 2.")
+                        stage1FinishedEarly = true
+                    } else {
+                        val isCritical = (step is BotStep.ClickText && step.required) ||
+                            step is BotStep.InputText ||
+                            step is BotStep.EnsureWebLogin ||
+                            step is BotStep.ReadQuickCode
+                        if (isCritical) {
+                            pauseOnStepFailure(
+                                stepLabel = stepLabel,
+                                errorMsg = "Bước $stepNum/$total chưa hoàn thành ($desc).",
+                                accountName = config.accountUsername.trim()
+                            )
+                        } else {
+                            BotRepository.logWarn("[$stepNum/$total] Không tìm thấy phần tử (bước tùy chọn): $desc")
+                            stepCompleted = true
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pauseOnStepFailure(
+                    stepLabel = stepLabel,
+                    errorMsg = e.message ?: "Lỗi không xác định tại bước $stepNum/$total ($desc)",
+                    accountName = config.accountUsername.trim()
+                )
             }
 
-            val ok = executeSingleStep(context, service, step, config)
-            if (ok) {
-                BotRepository.logSuccess("[$stepNum/$total] Hoàn thành: $desc")
-            } else if (step is BotStep.ClickText &&
-                step.value.contains("Continue in browser", ignoreCase = true) &&
-                isRobloxWebHomeLoggedIn(service)
-            ) {
-                val settingsIdx = steps.indexOfFirst { s ->
-                    s is BotStep.ClickText &&
-                        (s.targetId?.contains("navbar-settings", ignoreCase = true) == true ||
-                            s.value.contains("Settings", ignoreCase = true))
-                }
-                if (settingsIdx > idx) {
-                    BotRepository.logInfo("Chrome đã đăng nhập Roblox sẵn -> bỏ qua bước đăng nhập web, chuyển thẳng tới bước ${settingsIdx + 1}/$total.")
-                    idx = settingsIdx
-                    continue
-                }
-            } else if (step is BotStep.ClickText &&
-                step.value.contains("Log In", ignoreCase = true) &&
-                isRobloxAppLoggedIn(service)
-            ) {
-                BotRepository.logSuccess("App Roblox đã đăng nhập sẵn -> hoàn tất Chặng 1, chuyển sang Chặng 2.")
-                return
-            } else {
-                val isCritical = (step is BotStep.ClickText && step.required) ||
-                    step is BotStep.InputText ||
-                    step is BotStep.EnsureWebLogin ||
-                    step is BotStep.ReadQuickCode
-                if (isCritical) {
-                    throw IllegalStateException("Bước $stepNum/$total chưa hoàn thành ($desc) — dừng để tránh chạy sai bước tiếp theo.")
-                }
-                BotRepository.logWarn("[$stepNum/$total] Không tìm thấy phần tử (bước tùy chọn): $desc")
+            if (stage1FinishedEarly) return
+            if (jumpToIdx != null) {
+                idx = jumpToIdx
+                continue
+            }
+            if (!stepCompleted) {
+                continue
             }
 
             if (idx < steps.lastIndex && step !is BotStep.Wait && defaultDelayMs > 0) {

@@ -13,6 +13,7 @@ import com.autoflowbot.data.BotRepository
 import com.autoflowbot.installer.ApkInstallerHelper
 import com.autoflowbot.model.BotStatus
 import com.autoflowbot.service.FloatingLogOverlayManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -47,13 +48,21 @@ object Stage2Runner {
     suspend fun run(
         context: Context,
         serviceProvider: () -> AccessibilityService?,
-        waitIfPaused: suspend (String) -> Unit
+        waitIfPaused: suspend (String) -> Unit,
+        onStepError: suspend (stepLabel: String, errorMsg: String) -> Unit = { _, err -> throw IllegalStateException(err) }
     ) {
         BotRepository.logInfo("=== BẮT ĐẦU CHẶNG 2: Anime Adventures & BigFroot ===")
 
-        if (!ScreenOcrHelper.isSupported()) {
-            throw IllegalStateException(
-                "Chưa bật quyền 'Đọc chữ màn hình (OCR)'! Hãy bấm nút bật OCR trong bảng quyền của AutoFlowBot rồi chạy lại."
+        while (!ScreenOcrHelper.isSupported() && coroutineContext.isActive) {
+            onStepError(
+                "Chặng 2 - Kiểm tra quyền OCR",
+                "Chưa bật quyền 'Đọc chữ màn hình (OCR)'! Hãy bấm nút bật OCR trong bảng quyền của AutoFlowBot rồi bấm Tiếp tục."
+            )
+        }
+        while (serviceProvider() == null && coroutineContext.isActive) {
+            onStepError(
+                "Chặng 2 - Kết nối Accessibility",
+                "Mất kết nối AccessibilityService khi chuẩn bị chạy Chặng 2."
             )
         }
 
@@ -93,81 +102,145 @@ object Stage2Runner {
         }
 
         // Bước 1–8: Vòng lặp vào Roblox -> tìm game -> bấm Play -> đợi lobby (tối đa 15 phút, quá thì restart Roblox)
-        if (!enteredGameLobby) for (joinAttempt in 1..MAX_GAME_JOIN_RESTARTS) {
-            coroutineContext.ensureActive()
-            if (joinAttempt > 1) {
-                BotRepository.logWarn("Khởi động lại Roblox để vào lại game (lần $joinAttempt/$MAX_GAME_JOIN_RESTARTS)...")
-                forceStopRoblox(context, serviceProvider)
+        while (!enteredGameLobby && coroutineContext.isActive) {
+            for (joinAttempt in 1..MAX_GAME_JOIN_RESTARTS) {
+                coroutineContext.ensureActive()
+                if (joinAttempt > 1) {
+                    BotRepository.logWarn("Khởi động lại Roblox để vào lại game (lần $joinAttempt/$MAX_GAME_JOIN_RESTARTS)...")
+                    try {
+                        forceStopRoblox(context, serviceProvider)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        onStepError(
+                            "Chặng 2 - Khởi động lại Roblox",
+                            e.message ?: "Không thể khởi động lại Roblox"
+                        )
+                    }
+                }
+
+                // 1. Mở Roblox & đợi vào lobby chính
+                runStepWithManualRetry(1, "Mở Roblox & đợi vào sảnh chính", waitIfPaused, onStepError) {
+                    openRobloxAndWaitLobby(context, serviceProvider)
+                }
+
+                // 2. Bấm kính lúp mở thanh tìm kiếm game
+                runStepWithManualRetry(2, "Bấm kính lúp mở thanh tìm kiếm game", waitIfPaused, onStepError) {
+                    openRobloxSearch(context, serviceProvider)
+                }
+
+                // 3. Nhập "Anime Adventures" và Enter
+                runStepWithManualRetry(3, "Tìm game '$TARGET_GAME_QUERY' và Enter", waitIfPaused, onStepError) {
+                    searchAnimeAdventures(context, serviceProvider)
+                }
+
+                // 4. Bấm vào kết quả game Anime Adventures
+                runStepWithManualRetry(4, "Mở trang chi tiết game Anime Adventures", waitIfPaused, onStepError) {
+                    openAnimeAdventuresDetails(context, serviceProvider)
+                }
+
+                // 5. Bấm nút tam giác trắng trong khung chữ nhật xanh dương
+                runStepWithManualRetry(5, "Bấm nút Play (tam giác trắng nền xanh dương)", waitIfPaused, onStepError) {
+                    clickBluePlayButton(context, serviceProvider)
+                }
+
+                // 6–8. Đợi tối đa 15 phút cho menu lobby game (Units/Store/Items/Play/Trade/Summon/Dungeon/Servers) hiện đủ
+                while (coroutineContext.isActive && !enteredGameLobby) {
+                    stageStep(6, "Đợi game load đầy đủ menu lobby (tối đa 15 phút)", waitIfPaused)
+                    val lobbyResult = try {
+                        waitForAnimeAdventuresLobby(context, serviceProvider, MAX_LOBBY_LOAD_MS)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        onStepError(
+                            "Chặng 2 - Bước 6/20: Đợi game load đầy đủ menu lobby (tối đa 15 phút)",
+                            e.message ?: "Lỗi khi đợi lobby Anime Adventures"
+                        )
+                        null
+                    }
+                    if (lobbyResult == true) {
+                        enteredGameLobby = true
+                        break
+                    } else if (lobbyResult == false) {
+                        BotRepository.logWarn("Quá 15 phút hoặc bị ngắt kết nối khi đợi lobby Anime Adventures!")
+                        break
+                    }
+                }
+                if (enteredGameLobby) break
             }
 
-            // 1. Mở Roblox & đợi vào lobby chính
-            stageStep(1, "Mở Roblox & đợi vào sảnh chính", waitIfPaused)
-            openRobloxAndWaitLobby(context, serviceProvider)
-
-            // 2. Bấm kính lúp mở thanh tìm kiếm game
-            stageStep(2, "Bấm kính lúp mở thanh tìm kiếm game", waitIfPaused)
-            openRobloxSearch(context, serviceProvider)
-
-            // 3. Nhập "Anime Adventures" và Enter
-            stageStep(3, "Tìm game '$TARGET_GAME_QUERY' và Enter", waitIfPaused)
-            searchAnimeAdventures(context, serviceProvider)
-
-            // 4. Bấm vào kết quả game Anime Adventures
-            stageStep(4, "Mở trang chi tiết game Anime Adventures", waitIfPaused)
-            openAnimeAdventuresDetails(context, serviceProvider)
-
-            // 5. Bấm nút tam giác trắng trong khung chữ nhật xanh dương
-            stageStep(5, "Bấm nút Play (tam giác trắng nền xanh dương)", waitIfPaused)
-            clickBluePlayButton(context, serviceProvider)
-
-            // 6–8. Đợi tối đa 15 phút cho menu lobby game (Units/Store/Items/Play/Trade/Summon/Dungeon/Servers) hiện đủ
-            stageStep(6, "Đợi game load đầy đủ menu lobby (tối đa 15 phút)", waitIfPaused)
-            if (waitForAnimeAdventuresLobby(context, serviceProvider, MAX_LOBBY_LOAD_MS)) {
-                enteredGameLobby = true
-                break
+            if (!enteredGameLobby) {
+                onStepError(
+                    "Chặng 2 - Bước 6/20: Đợi game load đầy đủ menu lobby",
+                    "Không thể vào lobby game Anime Adventures sau $MAX_GAME_JOIN_RESTARTS lần thử."
+                )
             }
-            BotRepository.logWarn("Quá 15 phút hoặc bị ngắt kết nối khi đợi lobby Anime Adventures!")
-        }
-
-        if (!enteredGameLobby) {
-            throw IllegalStateException("Không thể vào lobby game Anime Adventures sau $MAX_GAME_JOIN_RESTARTS lần thử.")
         }
 
         // 9–12. Quét toàn màn hình tìm logo con ngựa trắng viền xanh (tuyệt đối không bấm lung tung) & xác nhận mở NEO
         if (!bigFrootAlreadyOpen) {
-            stageStep(9, "Quét tìm logo nổi Arceus (con ngựa trắng viền xanh) và mở", waitIfPaused)
-            findAndOpenArceusPanel(context, serviceProvider)
+            runStepWithManualRetry(9, "Quét tìm logo nổi Arceus (con ngựa trắng viền xanh) và mở", waitIfPaused, onStepError) {
+                findAndOpenArceusPanel(context, serviceProvider)
+            }
 
             // 13. Chọn tab </> trên thanh công cụ trên cùng
-            stageStep(13, "Bấm tab </> mở trình soạn script", waitIfPaused)
-            openScriptEditorTab(context, serviceProvider)
+            runStepWithManualRetry(13, "Bấm tab </> mở trình soạn script", waitIfPaused, onStepError) {
+                openScriptEditorTab(context, serviceProvider)
+            }
 
             // 14. Điền loadstring (không ghi chữ BFLoader lên log PiP để tránh OCR tự đọc nhầm log PiP)
-            stageStep(14, "Click ô nhập & điền mã vào trình soạn thảo", waitIfPaused)
-            inputLoaderScript(context, serviceProvider)
+            runStepWithManualRetry(14, "Click ô nhập & điền mã vào trình soạn thảo", waitIfPaused, onStepError) {
+                inputLoaderScript(context, serviceProvider)
+            }
 
             // 15. Bấm nút tam giác xanh lá bên trong đen
-            stageStep(15, "Bấm nút Play tam giác xanh lá", waitIfPaused)
-            clickGreenExecuteTriangle(context, serviceProvider)
+            runStepWithManualRetry(15, "Bấm nút Play tam giác xanh lá", waitIfPaused, onStepError) {
+                clickGreenExecuteTriangle(context, serviceProvider)
+            }
 
             // 16. Bấm Confirm trên hộp thoại Execute
-            stageStep(16, "Bấm Confirm xác nhận chạy script", waitIfPaused)
-            clickExecuteConfirm(context, serviceProvider)
+            runStepWithManualRetry(16, "Bấm Confirm xác nhận chạy script", waitIfPaused, onStepError) {
+                clickExecuteConfirm(context, serviceProvider)
+            }
 
             // 17. Bấm dấu X đỏ để đóng bảng NEO
-            stageStep(17, "Bấm dấu X đóng bảng công cụ NEO", waitIfPaused)
-            closeNeoPanel(context, serviceProvider)
+            runStepWithManualRetry(17, "Bấm dấu X đóng bảng công cụ NEO", waitIfPaused, onStepError) {
+                closeNeoPanel(context, serviceProvider)
+            }
 
             // 18. Chờ bảng đen pha cam BigFroot hiện đầy đủ
-            stageStep(18, "Đợi bảng BigFroot (đen/cam) hiện đầy đủ", waitIfPaused)
-            waitForBigFrootPanel(context, serviceProvider)
+            runStepWithManualRetry(18, "Đợi bảng BigFroot (đen/cam) hiện đầy đủ", waitIfPaused, onStepError) {
+                waitForBigFrootPanel(context, serviceProvider)
+            }
         }
 
         // 19–20. Kéo thanh công cụ bên trái xuống tìm Settings và bấm
-        stageStep(19, "Kéo thanh công cụ bên trái tìm & bấm Settings", waitIfPaused)
-        scrollLeftSidebarAndClickSettings(context, serviceProvider)
+        runStepWithManualRetry(19, "Kéo thanh công cụ bên trái tìm & bấm Settings", waitIfPaused, onStepError) {
+            scrollLeftSidebarAndClickSettings(context, serviceProvider)
+        }
 
         BotRepository.logSuccess("=== HOÀN TẤT CHẶNG 2 (ĐÃ BẤM SETTINGS) ===")
+    }
+
+    private suspend fun runStepWithManualRetry(
+        stepNum: Int,
+        title: String,
+        waitIfPaused: suspend (String) -> Unit,
+        onStepError: suspend (String, String) -> Unit,
+        block: suspend () -> Unit
+    ) {
+        val label = "Chặng 2 - Bước $stepNum/20: $title"
+        while (coroutineContext.isActive) {
+            stageStep(stepNum, title, waitIfPaused)
+            try {
+                block()
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onStepError(label, e.message ?: "Lỗi không xác định ở $label")
+            }
+        }
     }
 
     private suspend fun stageStep(
