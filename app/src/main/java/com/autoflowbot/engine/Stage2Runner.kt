@@ -1284,6 +1284,14 @@ object Stage2Runner {
         throw IllegalStateException("Không điền được mã vào khung soạn thảo NEO.")
     }
 
+    private fun isBigFrootAlreadyVisible(lines: List<OcrLineBox>): Boolean {
+        val matched = bigFrootKeywords.count { kw ->
+            lines.any { line -> line.normalized == kw || line.normalized.contains(kw) }
+        }
+        return matched >= 3 ||
+            ScreenOcrHelper.findTextRectInLines(lines, "building game|building Priority|elements") != null
+    }
+
     private suspend fun clickGreenExecuteTriangle(
         context: Context,
         serviceProvider: () -> AccessibilityService?
@@ -1307,6 +1315,11 @@ object Stage2Runner {
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
+            if (isBigFrootAlreadyVisible(lines)) {
+                if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                BotRepository.logSuccess("Bảng BigFroot đã hiện lên, bỏ qua bước bấm Execute.")
+                return
+            }
             if (ScreenOcrHelper.findTextRectInLines(lines, confirmDialogPattern) != null) {
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
                 BotRepository.logSuccess("Hộp thoại Execute / Confirm đã hiện.")
@@ -1351,16 +1364,22 @@ object Stage2Runner {
         val startMs = System.currentTimeMillis()
         val deadline = startMs + 20_000L
         var clickedConfirm = false
+        var retappedExecute = false
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             val s = requireService(serviceProvider)
             val (bmp, lines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
+            val greenRect = bmp?.let { ScreenVisionHelper.findGreenPlayTriangle(it) }
             if (dismissGameLobbyPopupsIfPresent(context, s, bmp, lines, bmpW, bmpH)) {
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
                 continue
             }
             if (bmp != null && !bmp.isRecycled) bmp.recycle()
+            if (isBigFrootAlreadyVisible(lines)) {
+                BotRepository.logSuccess("Bảng BigFroot đã hiện lên, xác nhận script đã chạy thành công!")
+                return
+            }
             val (w, h) = AccessibilityNodeExt.realScreenSize(context)
 
             val confirmRect = ScreenOcrHelper.findTextRectInLines(lines, "Confirm|Xác nhận")
@@ -1388,6 +1407,12 @@ object Stage2Runner {
                     AccessibilityNodeExt.dispatchTap(s, ex, ty)
                     clickedConfirm = true
                     delay(1500L)
+                } else if (!clickedConfirm && !retappedExecute && greenRect != null) {
+                    retappedExecute = true
+                    val (gx, gy) = scalePoint(greenRect.centerX(), greenRect.centerY(), bmpW, bmpH, w, h)
+                    BotRepository.logInfo("Hộp thoại Confirm bị ẩn do popup, bấm lại nút tam giác xanh ($gx, $gy)...")
+                    AccessibilityNodeExt.dispatchTap(s, gx, gy)
+                    delay(1200L)
                 }
             }
             delay(500L)
