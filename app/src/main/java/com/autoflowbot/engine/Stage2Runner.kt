@@ -503,7 +503,8 @@ object Stage2Runner {
                 }
             }
 
-            // Chờ tối đa 7s xem đã sang trang kết quả chưa (Roblox tải ảnh game khá chậm)
+            // Chờ tối đa 7s xem đã sang trang kết quả chưa (dời PiP tránh che tiêu đề Top/Games/People)
+            FloatingLogOverlayManager.ensureClearOfPoint(200, 180)
             val waitRes = System.currentTimeMillis() + 7000L
             while (coroutineContext.isActive && System.currentTimeMillis() < waitRes) {
                 delay(700L)
@@ -531,6 +532,9 @@ object Stage2Runner {
         if (ScreenOcrHelper.findTextRectInLines(lines, "Recommended For You|Add Friends|Add friends|For you") != null) {
             return false
         }
+        if (ScreenOcrHelper.findTextRectInLines(lines, "Cancel|Hủy") != null) {
+            return false
+        }
 
         val suggestionMarkers = lines.count { line ->
             val n = stripLeadingIconArtifact(line.normalized)
@@ -545,8 +549,9 @@ object Stage2Runner {
                 n == "games" || n.startsWith("games ")) &&
                 line.bounds.top < topLimit
         }
-        val hasResultText = ScreenOcrHelper.findTextRectInLines(lines, "By Gomu|Items For You|Style your avatar") != null
-        if (hasTabs || hasResultText) return true
+        val hasResultText = ScreenOcrHelper.findTextRectInLines(lines, "By Gomu|Items For You|Style your avatar|Sponsored") != null
+        val ratingCardsCount = lines.count { Regex("\\b\\d{2,3}%").containsMatchIn(it.text) }
+        if (hasTabs || hasResultText || ratingCardsCount >= 2) return true
 
         val roots = AccessibilityNodeExt.collectSearchRoots(service)
         return AccessibilityNodeExt.findNodeByTextOptions(roots, "By Gomu|Items For You|People") != null
