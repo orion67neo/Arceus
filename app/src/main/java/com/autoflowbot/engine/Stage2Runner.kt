@@ -528,6 +528,10 @@ object Stage2Runner {
         val (_, h) = AccessibilityNodeExt.realScreenSize(context)
         val topLimit = if (bmpH > 0) (bmpH * 0.30f).toInt() else (h * 0.30f).toInt()
 
+        if (ScreenOcrHelper.findTextRectInLines(lines, "Recommended For You|Add Friends|Add friends|For you") != null) {
+            return false
+        }
+
         val suggestionMarkers = lines.count { line ->
             val n = stripLeadingIconArtifact(line.normalized)
             n.contains("modded") || n == "anime defenders x" || n == "anime adventure s" ||
@@ -541,11 +545,21 @@ object Stage2Runner {
                 n == "games" || n.startsWith("games ")) &&
                 line.bounds.top < topLimit
         }
-        val hasResultText = ScreenOcrHelper.findTextRectInLines(lines, "By Gomu|Items For You|Style your avatar|UPDATE|UPD") != null
+        val hasResultText = ScreenOcrHelper.findTextRectInLines(lines, "By Gomu|Items For You|Style your avatar") != null
         if (hasTabs || hasResultText) return true
 
         val roots = AccessibilityNodeExt.collectSearchRoots(service)
         return AccessibilityNodeExt.findNodeByTextOptions(roots, "By Gomu|Items For You|People") != null
+    }
+
+    private fun isAnimeAdventuresDetailsLines(lines: List<OcrLineBox>): Boolean {
+        return lines.any {
+            it.normalized.contains("anime adventures") || it.normalized.contains("gomu")
+        } && lines.none {
+            it.normalized.contains("anime pixel") ||
+                it.normalized.contains("fairsgames") ||
+                it.normalized.contains("snipe")
+        }
     }
 
     private suspend fun openAnimeAdventuresDetails(
@@ -565,12 +579,7 @@ object Stage2Runner {
             val hasPlayBtn = bmp?.let { ScreenVisionHelper.findBluePlayButton(it) != null } == true
             if (hasPlayBtn || verifyAnyPresent(s, detailsPattern)) {
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
-                val isTargetGame = lines.any {
-                    it.normalized.contains("anime adventures") || it.normalized.contains("gomu")
-                } && lines.none {
-                    it.normalized.contains("anime pixel") || it.normalized.contains("fairsgames")
-                }
-                if (isTargetGame) {
+                if (isAnimeAdventuresDetailsLines(lines)) {
                     BotRepository.logSuccess("Đã vào trang chi tiết game Anime Adventures.")
                     return
                 }
@@ -646,27 +655,27 @@ object Stage2Runner {
                     AccessibilityNodeExt.dispatchTap(s, cx, cy)
                 }
             } else {
-                // Fallback bấm nửa phải bức ảnh đầu tiên (né hoàn toàn khung PiP bên trái)
-                val overlay = FloatingLogOverlayManager.currentOverlayRectOnScreen()
-                val rawTx = (w * 0.76).toInt()
+                // Fallback bấm cột trái (nơi hiển thị thẻ đầu tiên của Anime Adventures) vì PiP đã dời sang phải
+                val tx = (w * 0.26).toInt()
                 val ty = if (attempt % 2 == 1) (h * 0.36).toInt() else (h * 0.46).toInt()
-                val tx = if (overlay != null && overlay.contains(rawTx, ty)) {
-                    (overlay.right + 48).coerceAtMost((w * 0.85).toInt())
-                } else {
-                    rawTx
-                }
                 BotRepository.logInfo("Fallback bấm ảnh game Anime Adventures ($tx, $ty) lần $attempt...")
                 AccessibilityNodeExt.dispatchTap(s, tx, ty)
             }
 
             val waitEnd = System.currentTimeMillis() + 3500L
             while (coroutineContext.isActive && System.currentTimeMillis() < waitEnd) {
-                val (checkBmp, _) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
+                val (checkBmp, checkLines) = ScreenOcrHelper.scanScreenBitmapAndLines(s)
                 val playFound = checkBmp?.let { ScreenVisionHelper.findBluePlayButton(it) != null } == true
                 if (checkBmp != null && !checkBmp.isRecycled) checkBmp.recycle()
                 if (playFound || verifyAnyPresent(s, detailsPattern)) {
-                    BotRepository.logSuccess("Đã mở trang chi tiết game Anime Adventures.")
-                    return
+                    if (isAnimeAdventuresDetailsLines(checkLines)) {
+                        BotRepository.logSuccess("Đã mở trang chi tiết game Anime Adventures.")
+                        return
+                    }
+                    BotRepository.logWarn("Mở nhầm trang game khác, bấm Back quay lại kết quả tìm kiếm...")
+                    s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                    delay(1200L)
+                    break
                 }
                 delay(400L)
             }
