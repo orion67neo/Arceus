@@ -180,6 +180,31 @@ object BotEngine {
         }
     }
 
+    private suspend fun pauseForManualVerification(
+        reason: String,
+        accountName: String,
+        stepDescription: String
+    ) {
+        isPaused = true
+        pauseRequested = false
+        BotRepository.updateRuntimeState(
+            isPaused = true,
+            pauseRequested = false,
+            status = BotStatus.PAUSED,
+            currentStepDescription = "Tạm dừng: $reason (xác minh tay rồi bấm Tiếp tục)"
+        )
+        BotRepository.logWarn("Phát hiện '$reason' — bot tự tạm dừng và báo Telegram. Hãy tự xác minh trên màn hình rồi bấm 'Tiếp tục' trên PiP.")
+        com.autoflowbot.data.TelegramNotifier.sendActionRequiredAlert(
+            message = reason,
+            accountName = accountName,
+            stepDescription = stepDescription
+        )
+        while (coroutineContext.isActive && isPaused) {
+            delay(250L)
+        }
+        BotRepository.logInfo("Đã tiếp tục chạy sau khi xác minh thủ công.")
+    }
+
     private suspend fun runPipeline(
         context: Context,
         serviceProvider: () -> AccessibilityService?,
@@ -1579,6 +1604,7 @@ object BotEngine {
         val continueBrowserPattern = "Continue in browser|Tiếp tục trong trình duyệt"
         val loggedInHomePattern = "Finish Account Set Up|Friends (|Bạn bè (|Recommended For You|Đề xuất cho bạn|Continue Playing|Tiếp tục chơi"
         val notLoggedInMarkerPattern = "Sign Up|Đăng ký|Đăng nhập|Log In"
+        val humanVerifyPattern = "Verify you're human|Verify you are human|Hold the button to confirm|Press and hold|2-Step Verification|To approve or reject this attempt"
         val username = config.accountUsername.trim()
         val password = config.accountPassword
 
@@ -1602,6 +1628,22 @@ object BotEngine {
             if (AccessibilityNodeExt.findNodeByTextOptions(roots, notLoggedInMarkerPattern, exactOnly = true) != null) return false
             return AccessibilityNodeExt.findNodeByViewId(roots, "navbar-settings|nav-settings") != null ||
                 AccessibilityNodeExt.findNodeByTextOptions(roots, loggedInHomePattern) != null
+        }
+
+        suspend fun detectHumanVerification(
+            roots: List<android.view.accessibility.AccessibilityNodeInfo>,
+            allowOcr: Boolean
+        ): String? {
+            if (AccessibilityNodeExt.findNodeByTextOptions(roots, humanVerifyPattern) != null) {
+                return "Yêu cầu xác minh con người / 2-Step Verification trên web Roblox"
+            }
+            if (allowOcr && ScreenOcrHelper.isSupported()) {
+                val lines = ScreenOcrHelper.scanScreenLines(service)
+                if (ScreenOcrHelper.findTextRectInLines(lines, humanVerifyPattern) != null) {
+                    return "Yêu cầu xác minh con người / 2-Step Verification trên web Roblox"
+                }
+            }
+            return null
         }
 
         suspend fun resetAndReopenRobloxWeb() {
@@ -1649,6 +1691,12 @@ object BotEngine {
             var rootsNow = AccessibilityNodeExt.collectSearchRoots(service)
             if (isOnAccountRecovery(rootsNow)) {
                 resetAndReopenRobloxWeb()
+                continue
+            }
+            val preVerifyReason = detectHumanVerification(rootsNow, allowOcr = true)
+            if (preVerifyReason != null) {
+                pauseForManualVerification(preVerifyReason, username, "Bước 7/21: Đăng nhập web")
+                delay(1500L)
                 continue
             }
 
@@ -1753,9 +1801,26 @@ object BotEngine {
             }
 
             // Chờ tối đa 15s để theo dõi phản hồi sau khi bấm Đăng nhập
+            var pausedThisAttempt = false
+            var lastOcrCheckMs = 0L
             val checkDeadline = System.currentTimeMillis() + 15_000L
             while (coroutineContext.isActive && System.currentTimeMillis() < checkDeadline) {
                 val checkRoots = AccessibilityNodeExt.collectSearchRoots(service)
+                val nowMs = System.currentTimeMillis()
+                val shouldRunOcr = nowMs - lastOcrCheckMs >= 2000L
+                if (shouldRunOcr) lastOcrCheckMs = nowMs
+                val verifyReason = detectHumanVerification(checkRoots, allowOcr = shouldRunOcr)
+                if (verifyReason != null) {
+                    pausedThisAttempt = true
+                    pauseForManualVerification(verifyReason, username, "Bước 7/21: Đăng nhập web")
+                    delay(1500L)
+                    val resumedRoots = AccessibilityNodeExt.collectSearchRoots(service)
+                    if (isOnLoggedInHome(resumedRoots)) {
+                        BotRepository.logSuccess("Đăng nhập web thành công sau khi xác minh thủ công!")
+                        return true
+                    }
+                    break
+                }
                 if (isOnAccountRecovery(checkRoots)) {
                     resetAndReopenRobloxWeb()
                     break
@@ -1795,7 +1860,7 @@ object BotEngine {
             }
 
             BotRepository.logWarn("Web vẫn còn màn hình đăng nhập (lần $attempt), thử đăng nhập lại...")
-            if (attempt % 5 == 0 && attempt < maxAttempts) {
+            if (!pausedThisAttempt && attempt % 5 == 0 && attempt < maxAttempts) {
                 BotRepository.logWarn("Đăng nhập web chưa thành công sau $attempt lần, tắt tab Chrome và mở lại...")
                 resetAndReopenRobloxWeb()
             } else {

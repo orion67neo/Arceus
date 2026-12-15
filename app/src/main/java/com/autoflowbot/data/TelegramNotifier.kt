@@ -41,6 +41,42 @@ object TelegramNotifier {
         val accountPart = accountName.trim().takeIf { it.isNotEmpty() }?.let { "\n👤 Tài khoản: $it" }.orEmpty()
         val stepPart = stepDescription.trim().takeIf { it.isNotEmpty() }?.let { "\n📍 Bước: $it" }.orEmpty()
         val text = "🚨 AutoFlowBot gặp lỗi và đã dừng!$accountPart$stepPart\n❌ Lỗi: $errorMessage\n🕒 Thời gian: $timestamp"
+        sendTextMessage(
+            text = text,
+            botToken = botToken,
+            chatId = chatId,
+            successLog = "Đã gửi thông báo lỗi lên Telegram."
+        )
+    }
+
+    suspend fun sendActionRequiredAlert(
+        message: String,
+        accountName: String = "",
+        stepDescription: String = "",
+        botToken: String = DefaultConfig.DEFAULT_TELEGRAM_BOT_TOKEN,
+        chatId: String = DefaultConfig.DEFAULT_TELEGRAM_CHAT_ID
+    ) {
+        val timestamp = LocalDateTime.now().format(timestampFormatter)
+        val accountPart = accountName.trim().takeIf { it.isNotEmpty() }?.let { "\n👤 Tài khoản: $it" }.orEmpty()
+        val stepPart = stepDescription.trim().takeIf { it.isNotEmpty() }?.let { "\n📍 Bước: $it" }.orEmpty()
+        val text = "⚠️ AutoFlowBot đang tạm dừng — cần bạn xác minh thủ công!$accountPart$stepPart\n📝 Chi tiết: $message\n👉 Hãy tự hoàn tất xác minh trên màn hình rồi bấm 'Tiếp tục' trên PiP.\n🕒 Thời gian: $timestamp"
+        sendTextMessage(
+            text = text,
+            botToken = botToken,
+            chatId = chatId,
+            successLog = "Đã gửi cảnh báo xác minh thủ công lên Telegram."
+        )
+    }
+
+    private suspend fun sendTextMessage(
+        text: String,
+        botToken: String,
+        chatId: String,
+        successLog: String
+    ) = withContext(Dispatchers.IO) {
+        val token = botToken.trim()
+        val chat = chatId.trim()
+        if (token.isBlank() || chat.isBlank()) return@withContext
 
         val payload = buildJsonObject {
             put("chat_id", chat)
@@ -57,7 +93,7 @@ object TelegramNotifier {
                 if (!resp.isSuccessful) {
                     BotRepository.logWarn("Gửi cảnh báo Telegram thất bại (HTTP ${resp.code}).")
                 } else {
-                    BotRepository.logInfo("Đã gửi thông báo lỗi lên Telegram.")
+                    BotRepository.logInfo(successLog)
                 }
             }
         }.onFailure { err ->
