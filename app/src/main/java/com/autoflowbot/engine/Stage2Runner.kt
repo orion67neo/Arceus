@@ -1072,9 +1072,58 @@ object Stage2Runner {
         throw IllegalStateException("Không mở được tab </> trên thanh công cụ NEO.")
     }
 
+    private suspend fun fillAndVerifyLoaderScriptNode(
+        service: AccessibilityService,
+        initialNode: AccessibilityNodeInfo
+    ) {
+        val clearArgs = android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+        }
+        initialNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clearArgs)
+        delay(150L)
+
+        val setOk = AccessibilityNodeExt.performInputText(initialNode, BF_LOADER_SCRIPT)
+        if (!setOk) {
+            initialNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            initialNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        }
+        delay(300L)
+
+        val verifyRoots = AccessibilityNodeExt.collectSearchRoots(service)
+        var latestNode = AccessibilityNodeExt.findNodeByViewId(verifyRoots, "com.roblox.client:id/gl_edit_text")
+            ?: initialNode
+        var actualText = latestNode.text?.toString()?.trim().orEmpty()
+        if (actualText != BF_LOADER_SCRIPT) {
+            BotRepository.logWarn(
+                "Phát hiện script trong ô nhập bị sai lệch (${actualText.length}/${BF_LOADER_SCRIPT.length} ký tự), xóa và điền lại..."
+            )
+            latestNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clearArgs)
+            delay(150L)
+            val retryOk = AccessibilityNodeExt.performInputText(latestNode, BF_LOADER_SCRIPT)
+            if (!retryOk) {
+                latestNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                latestNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            }
+            delay(300L)
+            val recheckRoots = AccessibilityNodeExt.collectSearchRoots(service)
+            latestNode = AccessibilityNodeExt.findNodeByViewId(recheckRoots, "com.roblox.client:id/gl_edit_text")
+                ?: latestNode
+            actualText = latestNode.text?.toString()?.trim().orEmpty()
+        }
+        if (actualText == BF_LOADER_SCRIPT) {
+            BotRepository.logSuccess("Xác nhận nội dung script chính xác 100%.")
+        }
+
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            latestNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            delay(350L)
+        }
+    }
+
     private suspend fun inputLoaderScript(
         context: Context,
-        serviceProvider: () -> AccessibilityService?
+        serviceProvider: () -> AccessibilityService?,
+        forceRepaste: Boolean = false
     ) {
         // Chỉ khớp các từ chỉ có trong mã nguồn script (không bao giờ xuất hiện trong log PiP)
         val scriptVerifyPattern = "loadstring|hanniii1|HttpGet|githubusercontent"
@@ -1089,6 +1138,7 @@ object Stage2Runner {
 
         val deadline = System.currentTimeMillis() + 30_000L
         var attempt = 0
+        var didRepaste = !forceRepaste
 
         // Dời PiP lên góc trên phải để bấm ô nhập code NEO ở vùng giữa-trái không bao giờ chạm nhầm nút 'Dừng' trên PiP
         FloatingLogOverlayManager.moveToRightSide(true)
@@ -1106,9 +1156,9 @@ object Stage2Runner {
                 }
                 val existingGlEdit = AccessibilityNodeExt.findNodeByViewId(preRoots, "com.roblox.client:id/gl_edit_text")
                 if (existingGlEdit != null) {
-                    BotRepository.logInfo("Phát hiện ô nhập hệ thống gl_edit_text đang mở sẵn, điền trực tiếp đoạn mã...")
-                    AccessibilityNodeExt.performInputText(existingGlEdit, BF_LOADER_SCRIPT)
-                    delay(450L)
+                    BotRepository.logInfo("Phát hiện ô nhập hệ thống gl_edit_text đang mở sẵn, xóa & điền lại script...")
+                    fillAndVerifyLoaderScriptNode(s, existingGlEdit)
+                    didRepaste = true
                     s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
                     delay(650L)
                 } else {
@@ -1136,16 +1186,24 @@ object Stage2Runner {
                 val editorMaxX = (scaledGreen?.first ?: (w * 0.62f).toInt()) + 20
                 val editorMaxY = scaledGreen?.second ?: (h * 0.70).toInt()
 
-                // Chỉ xác nhận mã đã điền khi nằm ĐÚNG TRONG khung code bên trái NEO (loại trừ cột Search scripts bên phải)
+                // Chỉ cho phép bỏ qua khi đã dán lại (hoặc không ở chế độ forceRepaste)
                 val scriptFoundInEditor = currentLines.any { line ->
                     val (lx, ly) = scalePoint(line.bounds.centerX(), line.bounds.centerY(), bmpW, bmpH, w, h)
                     lx <= editorMaxX &&
                         ly in (h * 0.12).toInt()..editorMaxY &&
                         ScreenOcrHelper.findTextRectInLines(listOf(line), scriptVerifyPattern) != null
                 }
-                if (scriptFoundInEditor) {
+                if (didRepaste && scriptFoundInEditor) {
                     BotRepository.logSuccess("Xác nhận mã đã hiển thị bên trong khung soạn thảo NEO.")
                     return
+                }
+
+                if (forceRepaste && !didRepaste && scaledGreen != null) {
+                    val clearBtnX = (scaledGreen.first - (w * 0.155f).toInt()).coerceAtLeast((w * 0.25f).toInt())
+                    val clearBtnY = scaledGreen.second
+                    BotRepository.logInfo("Đang xóa sạch script cũ trong khung NEO trước khi dán lại ($clearBtnX, $clearBtnY)...")
+                    AccessibilityNodeExt.dispatchTap(s, clearBtnX, clearBtnY)
+                    delay(450L)
                 }
 
                 // Tính vị trí trung tâm khung nhập code (nằm phía trên và bên trái nút tam giác xanh lá, hỗ trợ cả NEO nổi giữa màn hình lẫn toàn màn hình)
@@ -1180,9 +1238,9 @@ object Stage2Runner {
                     if (editNode != null) break
                 }
                 if (editNode != null) {
-                    BotRepository.logInfo("Đã mở ô nhập hệ thống, đang điền trực tiếp đoạn mã...")
-                    AccessibilityNodeExt.performInputText(editNode, BF_LOADER_SCRIPT)
-                    delay(450L)
+                    BotRepository.logInfo("Đã mở ô nhập hệ thống, đang xóa & điền script mới...")
+                    fillAndVerifyLoaderScriptNode(s, editNode)
+                    didRepaste = true
                     // Chạm vào tiêu đề trung tính 'Files' để đóng bàn phím mềm mà không bấm ra UI game
                     val filesRect = ScreenOcrHelper.findTextRectInLines(currentLines, "Files")
                     if (filesRect != null) {
@@ -1198,6 +1256,7 @@ object Stage2Runner {
                     val pasteY = scaledGreen.second
                     BotRepository.logInfo("Bấm nút dán Clipboard trong khung NEO ($pasteX, $pasteY)...")
                     AccessibilityNodeExt.dispatchTap(s, pasteX, pasteY)
+                    didRepaste = true
                     delay(1000L)
                 } else {
                     BotRepository.logWarn("Chưa thấy khung EditText hoặc nút xanh trong NEO, thử chạm lại khung code...")
@@ -1407,7 +1466,7 @@ object Stage2Runner {
         var pollCount = 0
         var pillFirstSeenAt = 0L
         var lastPillTapAt = 0L
-        var retriedNeoExecute = false
+        var neoRetryCount = 0
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             pollCount++
@@ -1467,13 +1526,16 @@ object Stage2Runner {
                         }
                     } else {
                         pillFirstSeenAt = 0L
-                        if (!retriedNeoExecute && matched.isEmpty() && System.currentTimeMillis() - startMs >= 45_000L) {
-                            retriedNeoExecute = true
-                            BotRepository.logWarn("Chưa thấy BigFroot sau 45s, tự mở lại NEO để chạy lại script BFLoader...")
+                        val elapsed = System.currentTimeMillis() - startMs
+                        if (matched.isEmpty() && ((neoRetryCount == 0 && elapsed >= 45_000L) || (neoRetryCount == 1 && elapsed >= 110_000L))) {
+                            neoRetryCount++
+                            BotRepository.logWarn(
+                                "Chưa thấy BigFroot sau ${elapsed / 1000}s — mở lại NEO, xóa sạch script, dán lại & kiểm tra mã rồi bấm Execute (lần $neoRetryCount/2)..."
+                            )
                             runCatching {
                                 findAndOpenArceusPanel(context, serviceProvider)
                                 openScriptEditorTab(context, serviceProvider)
-                                inputLoaderScript(context, serviceProvider)
+                                inputLoaderScript(context, serviceProvider, forceRepaste = true)
                                 clickGreenExecuteTriangle(context, serviceProvider)
                                 clickExecuteConfirm(context, serviceProvider)
                                 closeNeoPanel(context, serviceProvider)
@@ -1491,7 +1553,7 @@ object Stage2Runner {
             }
             delay(2000L)
         }
-        throw IllegalStateException("Quá 3 phút nhưng bảng BigFroot chưa hiện lên.")
+        throw IllegalStateException("Quá 4 phút nhưng bảng BigFroot chưa hiện lên (đã xóa script, dán lại và chạy lại 2 lần).")
     }
 
     private suspend fun scrollLeftSidebarAndClickSettings(
