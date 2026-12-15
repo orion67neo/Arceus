@@ -203,6 +203,21 @@ object Stage2Runner {
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             val s = requireService(serviceProvider)
             val activePkg = AccessibilityNodeExt.getActivePackageName(s)
+            if (activePkg.contains("permissioncontroller", ignoreCase = true) ||
+                activePkg.contains("packageinstaller", ignoreCase = true)
+            ) {
+                val permRoots = AccessibilityNodeExt.collectSearchRoots(s)
+                val allowBtn = AccessibilityNodeExt.findNodeByTextOptions(
+                    roots = permRoots,
+                    pattern = "ALLOW|Allow|Cho phép",
+                    exactOnly = true
+                )
+                if (allowBtn != null && AccessibilityNodeExt.performNodeClick(s, allowBtn)) {
+                    BotRepository.logInfo("Đã tự bấm cho phép thông báo của Roblox.")
+                    delay(800L)
+                    continue
+                }
+            }
             if (activePkg != ROBLOX_PACKAGE) {
                 if (System.currentTimeMillis() - startMs > 5_000L) {
                     ApkInstallerHelper.launchTargetApp(s, ROBLOX_PACKAGE) ||
