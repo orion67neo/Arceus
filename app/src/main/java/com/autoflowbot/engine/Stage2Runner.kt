@@ -537,10 +537,11 @@ object Stage2Runner {
 
         val hasTabs = lines.any { line ->
             val n = stripLeadingIconArtifact(line.normalized)
-            (matchesWholeWord(n, "people") || n == "games" || n.startsWith("games ")) &&
+            (matchesWholeWord(n, "people") || n.contains("people") || n.contains("eople") ||
+                n == "games" || n.startsWith("games ")) &&
                 line.bounds.top < topLimit
         }
-        val hasResultText = ScreenOcrHelper.findTextRectInLines(lines, "By Gomu|Items For You|UPD") != null
+        val hasResultText = ScreenOcrHelper.findTextRectInLines(lines, "By Gomu|Items For You|Style your avatar|UPDATE|UPD") != null
         if (hasTabs || hasResultText) return true
 
         val roots = AccessibilityNodeExt.collectSearchRoots(service)
@@ -571,7 +572,9 @@ object Stage2Runner {
             val (w, h) = AccessibilityNodeExt.realScreenSize(context)
             val minTop = if (bmpH > 0) (bmpH * 0.15f).toInt() else (h * 0.15f).toInt()
 
-            // Ưu tiên: đúng 'anime adventures' -> 'anime adve' (bị cắt chữ trên lưới 2 cột) -> 'by gomu' -> 'upd' (tránh 'update'/'modded')
+            val maxResultY = if (bmpH > 0) (bmpH * 0.65f).toInt() else (h * 0.65f).toInt()
+            val maxThumbY = if (bmpH > 0) (bmpH * 0.55f).toInt() else (h * 0.55f).toInt()
+            // Ưu tiên: đúng 'anime adventures' -> 'anime adve' -> 'by gomu' -> '[UPDATE] Ani...' -> 'SUMMON' thumbnail -> 'upd'
             val titleLine = lines.firstOrNull {
                 it.normalized.contains("anime adventures") &&
                     !it.normalized.contains("modded") &&
@@ -584,6 +587,18 @@ object Stage2Runner {
                 it.normalized.contains("by gomu") &&
                     it.bounds.top > minTop
             } ?: lines.firstOrNull {
+                it.normalized.contains("update") &&
+                    it.normalized.contains("ani") &&
+                    !it.normalized.contains("pixel") &&
+                    !it.normalized.contains("modded") &&
+                    it.bounds.top > minTop &&
+                    it.bounds.top < maxResultY
+            } ?: lines.firstOrNull {
+                it.normalized.contains("summon") &&
+                    !it.normalized.contains("legends") &&
+                    it.bounds.top > minTop &&
+                    it.bounds.top < maxThumbY
+            } ?: lines.firstOrNull {
                 it.normalized.contains("upd") &&
                     !it.normalized.contains("update") &&
                     !it.normalized.contains("modded") &&
@@ -592,7 +607,7 @@ object Stage2Runner {
 
             if (titleLine != null) {
                 // Nếu OCR gộp 2 cột ngang thành 1 dòng (vd: "[Pokemon...] [UPD 21.5] Anime Adve..."), tính đúng cột X của Anime Adventures
-                val targetIdx = listOf("anime adventures", "anime adve", "by gomu")
+                val targetIdx = listOf("anime adventures", "anime adve", "by gomu", "update", "summon")
                     .map { titleLine.normalized.indexOf(it) }
                     .firstOrNull { it >= 0 } ?: -1
                 val rawX = if (targetIdx >= 0 && titleLine.bounds.width() > (if (bmpW > 0) bmpW else w) * 0.60f) {
