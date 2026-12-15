@@ -441,6 +441,14 @@ object BotEngine {
             )
         }
 
+        // Sau khi hoàn tất Chặng 1 (Quick Sign-In) -> kiểm tra chắc chắn đã vào lobby Roblox; nếu còn hiện đăng nhập/lấy code thì đợi và lấy lại code nhập lại
+        coroutineContext.ensureActive()
+        ensureRobloxLobbyAfterQuickSignIn(
+            context = context,
+            serviceProvider = serviceProvider,
+            config = activeConfig
+        )
+
         // Sau khi hoàn tất Chặng 1 (20 bước) -> nối tiếp sang Chặng 2 -> nối tiếp sang Chặng 3
         coroutineContext.ensureActive()
         Stage2Runner.run(
@@ -713,6 +721,193 @@ object BotEngine {
             openedByButton = openedByButton,
             detectedPackage = detectedPackage
         )
+    }
+
+    private suspend fun waitForRobloxLobbyOrDetectLogin(
+        serviceProvider: () -> AccessibilityService?,
+        waitMs: Long
+    ): Boolean {
+        val deadline = System.currentTimeMillis() + waitMs
+        while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
+            val s = serviceProvider() ?: break
+            if (isRobloxAppLoggedIn(s)) {
+                return true
+            }
+            delay(1200L)
+        }
+        return false
+    }
+
+    private suspend fun ensureRobloxLobbyAfterQuickSignIn(
+        context: Context,
+        serviceProvider: () -> AccessibilityService?,
+        config: BotConfig
+    ) {
+        val initialService = serviceProvider()
+            ?: throw IllegalStateException("Mất kết nối AccessibilityService khi kiểm tra đăng nhập Roblox.")
+
+        if (isRobloxAppLoggedIn(initialService)) {
+            BotRepository.logSuccess("Đã xác nhận vào sảnh chính Roblox.")
+            return
+        }
+
+        // Quay lại app Roblox và đợi lâu hơn (14s) để Roblox kịp load vào lobby sau khi bấm Confirm/OK
+        BotRepository.logInfo("Quay lại app Roblox và đợi tải vào sảnh chính (tối đa 14s)...")
+        ApkInstallerHelper.launchTargetApp(initialService, "com.roblox.client") ||
+            ApkInstallerHelper.launchTargetApp(context, "com.roblox.client")
+
+        if (waitForRobloxLobbyOrDetectLogin(serviceProvider, 14_000L)) {
+            BotRepository.logSuccess("Xác nhận đã vào sảnh chính Roblox sau Quick Sign-In!")
+            return
+        }
+
+        val maxRetries = 8
+        for (attempt in 1..maxRetries) {
+            coroutineContext.ensureActive()
+            waitIfPausedBeforeNextStep("Kiểm tra & lấy lại mã Quick Sign-In (lần $attempt/$maxRetries)")
+            coroutineContext.ensureActive()
+
+            val s = serviceProvider()
+                ?: throw IllegalStateException("Mất kết nối AccessibilityService khi lấy lại mã Quick Sign-In.")
+
+            if (isRobloxAppLoggedIn(s)) {
+                BotRepository.logSuccess("Đã vào sảnh chính Roblox!")
+                return
+            }
+
+            BotRepository.logWarn("Chưa vào được sảnh chính Roblox (vẫn còn màn hình đăng nhập/lấy code) — thử lấy lại code lần $attempt/$maxRetries...")
+
+            val prevCode = savedQuickCode
+            val overlay = FloatingLogOverlayManager.activeOverlayBounds
+            val lines = ScreenOcrHelper.scanScreenLines(s).filter { line ->
+                overlay == null || !overlay.contains(line.bounds.centerX(), line.bounds.centerY())
+            }
+
+            val onCodeScreen = ScreenOcrHelper.findTextRectInLines(
+                lines,
+                "Option 2|Tùy chọn 2|One-Time Code|Mã một lần|Quick Sign-in|Quick Sign In|Đăng nhập nhanh"
+            ) != null
+
+            if (onCodeScreen && prevCode.isNotBlank()) {
+                // Thoát màn hình code cũ để Roblox tạo mã mới, tránh nhập lại mã cũ đã hết hạn
+                s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                delay(1200L)
+            }
+
+            // Đảm bảo đang ở màn hình lấy mã Quick Sign-In (nếu đang ở màn Đăng nhập chính thì bấm vào Đăng nhập -> Đăng nhập nhanh)
+            val afterBackService = serviceProvider() ?: s
+            if (isRobloxAppLoggedIn(afterBackService)) {
+                BotRepository.logSuccess("Đã vào sảnh chính Roblox!")
+                return
+            }
+            val afterBackLines = ScreenOcrHelper.scanScreenLines(afterBackService)
+            val alreadyShowingCode = ScreenOcrHelper.findTextRectInLines(
+                afterBackLines,
+                "Option 2|Tùy chọn 2|One-Time Code|Mã một lần"
+            ) != null
+            if (!alreadyShowingCode) {
+                executeSingleStep(
+                    context,
+                    afterBackService,
+                    BotStep.ClickText(
+                        value = "Đăng nhập|Log In|Sign In",
+                        expectText = "Đăng nhập nhanh|Quick Sign-in|Quick Sign In|Tiếp theo|HOẶC",
+                        timeoutMs = 10_000L,
+                        fallbackXPct = 0.5,
+                        fallbackYPct = 0.865,
+                        required = false
+                    ),
+                    config
+                )
+                delay(1200L)
+            }
+
+            // Đọc mã Quick Sign-In mới
+            savedQuickCode = ""
+            val readService = serviceProvider()
+                ?: throw IllegalStateException("Mất kết nối AccessibilityService khi đọc mã mới.")
+            val readOk = executeSingleStep(
+                context,
+                readService,
+                BotStep.ReadQuickCode(timeoutMs = 25_000L),
+                config
+            )
+            if (!readOk || savedQuickCode.isBlank()) {
+                BotRepository.logWarn("Chưa đọc được mã Quick Sign-In mới ở lần $attempt/$maxRetries, đợi 4s rồi thử lại...")
+                delay(4000L)
+                continue
+            }
+
+            // Chuyển sang Chrome để nhập mã mới
+            val chromeService = serviceProvider()
+                ?: throw IllegalStateException("Mất kết nối AccessibilityService khi mở Chrome.")
+            ApkInstallerHelper.launchTargetApp(chromeService, "com.android.chrome") ||
+                ApkInstallerHelper.launchTargetApp(context, "com.android.chrome")
+            delay(2000L)
+
+            // Nếu Chrome đã chuyển về trang khác (không còn ô Enter code), mở thẳng trang cross-device-login
+            val checkChromeService = serviceProvider() ?: chromeService
+            val chromeRoots = AccessibilityNodeExt.collectSearchRoots(checkChromeService)
+            val hasEnterCodeBox = AccessibilityNodeExt.findNodeByTextOptions(
+                chromeRoots,
+                "Enter code|Nhập mã|Quick Sign-In|Đăng nhập nhanh"
+            ) != null
+            if (!hasEnterCodeBox) {
+                executeSingleStep(
+                    context,
+                    checkChromeService,
+                    BotStep.OpenUrl("https://www.roblox.com/cross-device-login"),
+                    config
+                )
+                delay(2500L)
+            }
+
+            val inputSvc = serviceProvider() ?: chromeService
+            val inputOk = executeSingleStep(
+                context,
+                inputSvc,
+                BotStep.InputText(value = "{{quick_code}}", hint = "Enter code|Nhập mã", timeoutMs = 20_000L),
+                config
+            )
+            if (!inputOk) {
+                BotRepository.logWarn("Không nhập được mã vào Chrome ở lần $attempt/$maxRetries, thử lại...")
+                ApkInstallerHelper.launchTargetApp(inputSvc, "com.roblox.client")
+                delay(3000L)
+                continue
+            }
+
+            executeSingleStep(
+                context,
+                serviceProvider() ?: inputSvc,
+                BotStep.ClickText(value = "Continue|Tiếp tục", expectText = "Confirm|Xác nhận", timeoutMs = 15_000L, required = false),
+                config
+            )
+            executeSingleStep(
+                context,
+                serviceProvider() ?: inputSvc,
+                BotStep.ClickText(value = "Confirm|Xác nhận", expectText = "OK|Đồng ý", timeoutMs = 15_000L, required = false),
+                config
+            )
+            executeSingleStep(
+                context,
+                serviceProvider() ?: inputSvc,
+                BotStep.ClickText(value = "OK|Đồng ý", timeoutMs = 15_000L, required = false),
+                config
+            )
+
+            // Quay lại app Roblox và đợi đủ lâu (14s) để game load vào lobby, tránh spam quá nhiều code
+            val backRobloxSvc = serviceProvider() ?: inputSvc
+            BotRepository.logInfo("Đã xác nhận mã mới, quay lại Roblox và đợi load vào sảnh chính (14s)...")
+            ApkInstallerHelper.launchTargetApp(backRobloxSvc, "com.roblox.client") ||
+                ApkInstallerHelper.launchTargetApp(context, "com.roblox.client")
+
+            if (waitForRobloxLobbyOrDetectLogin(serviceProvider, 14_000L)) {
+                BotRepository.logSuccess("Đã vào sảnh chính Roblox thành công ở lần thử $attempt!")
+                return
+            }
+        }
+
+        throw IllegalStateException("Đã thử lấy lại và nhập mã Quick Sign-In $maxRetries lần nhưng vẫn chưa vào được sảnh chính Roblox.")
     }
 
     private fun isRobloxWebHomeLoggedIn(service: AccessibilityService): Boolean {
