@@ -21,6 +21,7 @@ import com.autoflowbot.service.FloatingLogOverlayManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -1323,7 +1324,8 @@ object BotEngine {
             }
 
             is BotStep.InputText -> {
-                if (step.value.contains("{{quick_code}}") && savedQuickCode.isBlank()) {
+                val isQuickCode = step.value.contains("{{quick_code}}")
+                if (isQuickCode && savedQuickCode.isBlank()) {
                     BotRepository.logError("Chưa có mã Quick Sign-In để điền vào ô nhập.")
                     return false
                 }
@@ -1331,8 +1333,22 @@ object BotEngine {
                     .replace("{{username}}", config.accountUsername)
                     .replace("{{password}}", config.accountPassword)
                     .replace("{{quick_code}}", savedQuickCode)
-                val deadline = System.currentTimeMillis() + step.timeoutMs
+                var deadline = System.currentTimeMillis() + step.timeoutMs
                 var attempt = 0
+                var reloadedTabCount = 0
+                var pasteFailSinceReload = 0
+                var missingNodeSinceReload = 0
+
+                suspend fun hideImeIfOpen() {
+                    val hasIme = runCatching {
+                        service.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                    }.getOrDefault(false)
+                    if (hasIme) {
+                        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                        delay(350L)
+                    }
+                }
+
                 while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
                     attempt++
                     val roots = AccessibilityNodeExt.collectSearchRoots(service)
@@ -1343,6 +1359,7 @@ object BotEngine {
                         index = step.index
                     )
                     if (node != null) {
+                        missingNodeSinceReload = 0
                         val nodeRect = android.graphics.Rect()
                         node.getBoundsInScreen(nodeRect)
                         if (!nodeRect.isEmpty && nodeRect.centerX() >= 0 && nodeRect.centerY() >= 0) {
@@ -1365,7 +1382,7 @@ object BotEngine {
                             index = step.index
                         )
                         val verifyText = verifyNode?.text?.toString()?.trim().orEmpty()
-                        val isConfirmed = if (step.value.contains("{{quick_code}}")) {
+                        val isConfirmed = if (isQuickCode) {
                             verifyText.equals(resolvedText, ignoreCase = true) ||
                                 verifyText.contains(resolvedText, ignoreCase = true)
                         } else {
@@ -1374,23 +1391,17 @@ object BotEngine {
                                 !verifyText.equals("Nhập mã", ignoreCase = true)
                         }
                         if (isConfirmed) {
-                            if (step.value.contains("{{quick_code}}")) {
-                                val hasIme = runCatching {
-                                    service.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-                                }.getOrDefault(false)
-                                if (hasIme) {
-                                    service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-                                    delay(350L)
-                                }
-                            }
+                            if (isQuickCode) hideImeIfOpen()
                             BotRepository.logSuccess("Đã điền và xác nhận nội dung vào ô nhập (lần $attempt).")
                             return true
                         }
 
                         // Fallback dán qua Clipboard nếu ACTION_SET_TEXT chưa ăn trên WebView
-                        runCatching {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("input_text", resolvedText))
+                        withContext(Dispatchers.Main) {
+                            runCatching {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("input_text", resolvedText))
+                            }
                         }
                         verifyNode?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                         verifyNode?.performAction(AccessibilityNodeInfo.ACTION_PASTE)
@@ -1403,10 +1414,36 @@ object BotEngine {
                         )
                         val afterPasteText = afterPasteNode?.text?.toString()?.trim().orEmpty()
                         if (afterPasteText.contains(resolvedText, ignoreCase = true)) {
+                            if (isQuickCode) hideImeIfOpen()
                             BotRepository.logSuccess("Đã dán xác nhận nội dung qua Clipboard (lần $attempt).")
                             return true
                         }
+
+                        pasteFailSinceReload++
                         BotRepository.logWarn("Ô nhập chưa nhận '$resolvedText' (hiện tại: '$afterPasteText'), thử lại...")
+                        if (isQuickCode && pasteFailSinceReload >= 3 && reloadedTabCount < 2) {
+                            reloadedTabCount++
+                            pasteFailSinceReload = 0
+                            BotRepository.logWarn(
+                                "Không dán được mã vào Chrome sau 3 lần thử -> tải lại tab rồi nhập lại mã (lần reload $reloadedTabCount/2)..."
+                            )
+                            reloadChromeQuickSignInTab(service, context, reloadedTabCount)
+                            deadline = maxOf(deadline, System.currentTimeMillis() + 15_000L)
+                            continue
+                        }
+                    } else {
+                        missingNodeSinceReload++
+                        if (isQuickCode && missingNodeSinceReload >= 12 && reloadedTabCount < 2) {
+                            reloadedTabCount++
+                            missingNodeSinceReload = 0
+                            pasteFailSinceReload = 0
+                            BotRepository.logWarn(
+                                "Chưa thấy ô nhập mã trên Chrome -> tải lại tab rồi nhập mã (lần reload $reloadedTabCount/2)..."
+                            )
+                            reloadChromeQuickSignInTab(service, context, reloadedTabCount)
+                            deadline = maxOf(deadline, System.currentTimeMillis() + 15_000L)
+                            continue
+                        }
                     }
                     delay(350L)
                 }
@@ -1592,6 +1629,67 @@ object BotEngine {
         val label = btn.text?.toString()?.trim().orEmpty().ifBlank { "Chrome FRE" }
         BotRepository.logInfo("Tự động bỏ qua màn hình chào mừng Chrome ('$label')...")
         return AccessibilityNodeExt.performNodeClick(service, btn)
+    }
+
+    private suspend fun reloadChromeQuickSignInTab(
+        service: AccessibilityService,
+        context: Context,
+        attemptNum: Int
+    ) {
+        val hasIme = runCatching {
+            service.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        }.getOrDefault(false)
+        if (hasIme) {
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            delay(400L)
+        }
+
+        if (attemptNum == 1) {
+            val roots = AccessibilityNodeExt.collectSearchRoots(service)
+            val directRefresh = AccessibilityNodeExt.findNodeByViewId(
+                roots,
+                "com.android.chrome:id/refresh_button|com.android.chrome:id/reload_button"
+            )
+            if (directRefresh != null && AccessibilityNodeExt.performNodeClick(service, directRefresh)) {
+                BotRepository.logInfo("Đã bấm nút tải lại tab Chrome...")
+                delay(3000L)
+                return
+            }
+
+            val menuBtn = AccessibilityNodeExt.findNodeByViewId(roots, "com.android.chrome:id/menu_button")
+            if (menuBtn != null && AccessibilityNodeExt.performNodeClick(service, menuBtn)) {
+                delay(600L)
+                val menuRoots = AccessibilityNodeExt.collectSearchRoots(service)
+                val reloadItem = AccessibilityNodeExt.findNodeByViewId(menuRoots, "com.android.chrome:id/button_five")
+                    ?: AccessibilityNodeExt.findNodeByTextOptions(menuRoots, "Refresh|Reload|Tải lại")
+                if (reloadItem != null && AccessibilityNodeExt.performNodeClick(service, reloadItem)) {
+                    BotRepository.logInfo("Đã chọn tải lại trang trong menu Chrome...")
+                    delay(3000L)
+                    return
+                }
+                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                delay(300L)
+            }
+
+            val (w, h) = AccessibilityNodeExt.realScreenSize(context)
+            BotRepository.logInfo("Vuốt kéo xuống để tải lại tab Chrome...")
+            AccessibilityNodeExt.dispatchSwipe(service, w / 2, (h * 0.25).toInt(), w / 2, (h * 0.72).toInt(), 420L)
+            delay(3000L)
+            return
+        }
+
+        BotRepository.logInfo("Mở lại https://www.roblox.com/cross-device-login trên Chrome...")
+        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.roblox.com/cross-device-login")).apply {
+            setPackage("com.android.chrome")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            val fallback = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.roblox.com/cross-device-login")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(fallback) }
+        }
+        delay(3500L)
     }
 
     private suspend fun ensureWebLoginLoop(
