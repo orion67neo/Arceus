@@ -552,9 +552,11 @@ object Stage2Runner {
         context: Context,
         serviceProvider: () -> AccessibilityService?
     ) {
-        val detailsPattern = "Maturity|Description|Notify|active|SUMMON"
+        val detailsPattern = "Maturity|Description|Notify|active"
         val deadline = System.currentTimeMillis() + 35_000L
         var attempt = 0
+        FloatingLogOverlayManager.moveToRightSide(true)
+        delay(350L)
 
         while (coroutineContext.isActive && System.currentTimeMillis() < deadline) {
             attempt++
@@ -563,8 +565,19 @@ object Stage2Runner {
             val hasPlayBtn = bmp?.let { ScreenVisionHelper.findBluePlayButton(it) != null } == true
             if (hasPlayBtn || verifyAnyPresent(s, detailsPattern)) {
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
-                BotRepository.logSuccess("Đã vào trang chi tiết game Anime Adventures.")
-                return
+                val isTargetGame = lines.any {
+                    it.normalized.contains("anime adventures") || it.normalized.contains("gomu")
+                } && lines.none {
+                    it.normalized.contains("anime pixel") || it.normalized.contains("fairsgames")
+                }
+                if (isTargetGame) {
+                    BotRepository.logSuccess("Đã vào trang chi tiết game Anime Adventures.")
+                    return
+                }
+                BotRepository.logWarn("Mở nhầm trang game khác, bấm Back quay lại kết quả tìm kiếm...")
+                s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                delay(1200L)
+                continue
             }
             val bmpW = bmp?.width ?: 0
             val bmpH = bmp?.height ?: 0
@@ -587,9 +600,11 @@ object Stage2Runner {
                 it.normalized.contains("by gomu") &&
                     it.bounds.top > minTop
             } ?: lines.firstOrNull {
-                it.normalized.contains("update") &&
+                val updIdx = it.normalized.indexOf("update")
+                val pixIdx = it.normalized.indexOf("pixel")
+                updIdx >= 0 &&
                     it.normalized.contains("ani") &&
-                    !it.normalized.contains("pixel") &&
+                    (pixIdx < 0 || updIdx < pixIdx) &&
                     !it.normalized.contains("modded") &&
                     it.bounds.top > minTop &&
                     it.bounds.top < maxResultY
@@ -622,26 +637,13 @@ object Stage2Runner {
                 }
                 val (cx, cy) = scalePoint(rawX, titleLine.bounds.centerY(), bmpW, bmpH, w, h)
                 val (_, topY) = scalePoint(rawX, titleLine.bounds.top, bmpW, bmpH, w, h)
-                val overlay = FloatingLogOverlayManager.currentOverlayRectOnScreen()
                 if (attempt % 2 == 1) {
-                    // Lần lẻ: bấm vào bức ảnh ngay phía trên tên game (dịch X né PiP nếu bị đè)
                     val imgY = (topY - h * 0.11).toInt().coerceAtLeast((h * 0.22).toInt())
-                    val safeX = if (overlay != null && overlay.contains(cx, imgY)) {
-                        (overlay.right + 48).coerceAtMost((w * 0.85).toInt())
-                    } else {
-                        cx
-                    }
-                    BotRepository.logInfo("Bấm ảnh game Anime Adventures ($safeX, $imgY)...")
-                    AccessibilityNodeExt.dispatchTap(s, safeX, imgY)
+                    BotRepository.logInfo("Bấm ảnh game Anime Adventures ($cx, $imgY)...")
+                    AccessibilityNodeExt.dispatchTap(s, cx, imgY)
                 } else {
-                    // Lần chẵn: bấm trực tiếp vào dòng tên game (dịch X né PiP nếu bị đè)
-                    val safeX = if (overlay != null && overlay.contains(cx, cy)) {
-                        (overlay.right + 48).coerceAtMost((w * 0.85).toInt())
-                    } else {
-                        cx
-                    }
-                    BotRepository.logInfo("Bấm tên game '${titleLine.text}' ($safeX, $cy)...")
-                    AccessibilityNodeExt.dispatchTap(s, safeX, cy)
+                    BotRepository.logInfo("Bấm tên game '${titleLine.text}' ($cx, $cy)...")
+                    AccessibilityNodeExt.dispatchTap(s, cx, cy)
                 }
             } else {
                 // Fallback bấm nửa phải bức ảnh đầu tiên (né hoàn toàn khung PiP bên trái)
